@@ -35,7 +35,7 @@ Clean sans-serif hierarchy (`Roboto Flex` / `Inter` fallback) with strong weight
 
 ## 4. Component Stylings
 * **Buttons:** Pill-shaped `Button` CTAs using the active primary role, tonal `secondaryContainer` chips for quick actions, compact icons, and thumb-friendly padding.
-* **Cards/Containers:** Rounded (`16dp`) `AscendCard` surfaces using the theme's container steps and hairline borders; the UP NEXT hero uses a primary-tinted border.
+* **Cards/Containers:** Rounded (`16dp`) `AscendCard` surfaces using the theme's container steps and hairline borders; the TODAY hero uses a primary-tinted border.
 * **Inputs/Forms:** Filled and outlined rounded containers (`12dp`) on elevated surface containers; numeric fields use `CompactIntegerField` with tabular figures.
 * **Chips & Navigation:** Compact pill chips for filters, readiness states, and segmented controls; Material 3 `NavigationBar` for Workout / Routines / Exercises / Progress with themed active indicators.
 * **Glossary Help:** `TermInfoButton` renders an accessible `(i)` affordance and a dialog explanation for advanced terms (for example, mesocycle, deload, EMOM, circuit, AMOLED Background, and PR types) without leaving the current flow.
@@ -46,7 +46,7 @@ Use `16dp` outer screen margins and a `14dp` vertical card rhythm. Prefer stable
 ## 6. Revamped Screens
 
 ### Workout home
-The idle dashboard opens with a **Today Telemetry Strip**: weekly workouts against the profile goal with a progress bar, today's hydration with a one-tap quick-log chip, and the current mesocycle block/deload status. Below it, a prominent **UP NEXT** hero card previews the next routine (split tag, exercise count, and first movements) with a full-width **Start Workout** action, followed by readiness, mesocycle, and remaining routine cards.
+The idle dashboard opens with a **Today Telemetry Strip**: weekly workouts against the profile goal with a progress bar, today's hydration with a one-tap quick-log chip, and the current mesocycle block/deload status. All three cards are 116 dp tall. The **TODAY** card previews one routine and offers **Start Workout** and **Start Empty Workout**. Templates labeled with today's weekday take priority. Undated templates follow the existing rotation. **Today's Readiness & Metrics** shows up to three recently trained muscle groups, deload controls, weekly streak, working sets and an eight-week volume chart. A compact **AI Routine Builder** row closes the dashboard. The Routines tab holds the full template list.
 
 During a session, a compact two-line header keeps the interval timer, rest timer, and Finish action within reach while maximizing set-row space. Exercise cards are tracking-type aware: `WEIGHT_REPS` shows `KG`/`LBS` × `REPS` with RPE plus plate, warm-up, and drop-set tools; `TIMED` shows optional load plus `SEC` with a hold timer; `CARDIO` shows `KM`/`MI` plus `MIN`. Completed exercises auto-collapse unless expanded. A bottom-docked thumb bar nudges the focused or next pending set by ±weight / ±rep (or ±5s / ±1min for timed sets) and offers complete/undo; the docked `RestTimerBanner` shows the elapsed-realtime countdown separately so both stay reachable without covering the set rows.
 

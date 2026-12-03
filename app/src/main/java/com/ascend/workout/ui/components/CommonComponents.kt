@@ -53,6 +53,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -91,7 +92,7 @@ fun PillBadge(
         Text(
             text = text,
             color = contentColor,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
         )
@@ -131,7 +132,8 @@ fun TrendLineChart(
     points: List<ChartPoint>,
     modifier: Modifier = Modifier,
     lineColor: Color = MaterialTheme.colorScheme.primary,
-    unitSuffix: String = ""
+    unitSuffix: String = "",
+    plotHeight: Dp = 130.dp
 ) {
     val plotSurface = MaterialTheme.colorScheme.surfaceContainerHigh
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
@@ -179,7 +181,7 @@ fun TrendLineChart(
         Spacer(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(130.dp)
+                .height(plotHeight)
                 .clip(RoundedCornerShape(12.dp))
                 .background(plotSurface)
                 .padding(horizontal = 14.dp, vertical = 16.dp)

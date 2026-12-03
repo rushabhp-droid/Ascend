@@ -33,6 +33,7 @@ import com.ascend.workout.health.HealthConnectSyncManager
 import com.ascend.workout.tile.AscendQuickTileService
 import com.ascend.workout.timer.RestTimerState
 import com.ascend.workout.timer.WorkoutTimerManager
+import com.ascend.workout.ui.components.ChartPoint
 import com.ascend.workout.widget.AscendWorkoutWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -55,8 +57,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.temporal.TemporalAdjusters
-import java.time.DayOfWeek
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
 data class ExerciseGroupUi(
@@ -89,7 +90,11 @@ data class HomeTelemetryUi(
     val todayWaterMl: Int = 0,
     val waterGoalMl: Int = 2750,
     val unit: WeightUnit = WeightUnit.KG,
-    val upNextRoutineId: Long? = null
+    val todayRoutineId: Long? = null,
+    val weeklyVolumeKg: Double = 0.0,
+    val weeklyWorkingSets: Int = 0,
+    val weeklyStreakCount: Int = 0,
+    val recentWeeklyVolumePoints: List<ChartPoint> = emptyList()
 )
 
 private data class PendingSetUpdate(
@@ -173,43 +178,65 @@ class WorkoutViewModel(
         .distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val todayWaterTotalFlow = MutableStateFlow(LocalDate.now())
+    private val todayWaterTotalFlow = flow {
+        while (true) {
+            val zone = ZoneId.systemDefault()
+            val day = LocalDate.now(zone)
+            emit(day)
+            val tomorrow = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            delay((tomorrow - System.currentTimeMillis()).coerceAtLeast(1L))
+        }
+    }
         .flatMapLatest { day ->
             val zone = ZoneId.systemDefault()
             val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
             val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            repository.observeWaterIntakeForRange(start, end)
+            repository.observeWaterIntakeForRange(start, end).map { logs -> day to logs.sumOf { it.amountMl } }
         }
-        .map { logs -> logs.sumOf { it.amountMl } }
         .distinctUntilChanged()
 
     val homeTelemetry: StateFlow<HomeTelemetryUi> = combine(
         completedSessionsFlow,
         todayWaterTotalFlow,
         routines,
-        settings.map { Triple(it.weightUnit, it.waterDailyGoalMl, it.defaultRestSeconds) }.distinctUntilChanged(),
+        settings.map { it.weightUnit to it.waterDailyGoalMl }.distinctUntilChanged(),
         preferences.profile.map { it.daysPerWeek }.distinctUntilChanged()
-    ) { sessions, waterMl, routineList, (unit, waterGoalMl, _), weeklyGoal ->
+    ) { sessions, (today, waterMl), routineList, (unit, waterGoalMl), weeklyGoal ->
         val zone = ZoneId.systemDefault()
-        val weekStartMonday = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val workoutsThisWeek = sessions.count { sw ->
-            !Instant.ofEpochMilli(sw.session.startedAt).atZone(zone).toLocalDate().isBefore(weekStartMonday)
+        val consistency = TrainingAnalytics.computeConsistencySummary(
+            sessions, weeklyGoal, today.atStartOfDay(zone).toInstant().toEpochMilli(), zone
+        )
+        val weeks = consistency.heatmapWeeks.takeLast(8)
+        val monday = weeks.last().first().date
+        val workingSets = sessions.sumOf { session ->
+            val date = Instant.ofEpochMilli(session.session.startedAt).atZone(zone).toLocalDate()
+            if (date in monday..today) session.sets.count {
+                it.set.isCompleted && !it.set.isWarmup && it.set.setType != SetType.WARMUP
+            } else 0
         }
-        val lastRoutineId = sessions.firstOrNull { it.session.routineId != null }?.session?.routineId
-        val upNextId = if (routineList.isEmpty()) {
-            null
-        } else {
-            val lastIdx = lastRoutineId?.let { id -> routineList.indexOfFirst { it.routine.id == id } } ?: -1
-            if (lastIdx >= 0) routineList[(lastIdx + 1) % routineList.size].routine.id
-            else routineList.first().routine.id
-        }
+        val dateFormat = DateTimeFormatter.ofPattern("MMM d")
+        val todayRoutine = routineList.firstOrNull { RoutineSorter.scheduledWeekday(it) == today.dayOfWeek.value }
+            ?: run {
+                val rotation = routineList.filter { RoutineSorter.scheduledWeekday(it) == null }
+                val lastId = sessions.firstOrNull { it.session.routineId != null }?.session?.routineId
+                val previous = rotation.indexOfFirst { it.routine.id == lastId }
+                if (rotation.isEmpty()) null else rotation[(previous + 1) % rotation.size]
+            }
         HomeTelemetryUi(
-            workoutsThisWeek = workoutsThisWeek,
-            weeklyGoal = weeklyGoal.coerceIn(1, 7),
+            workoutsThisWeek = consistency.workoutsThisWeek,
+            weeklyGoal = consistency.weeklyGoal,
             todayWaterMl = waterMl,
             waterGoalMl = waterGoalMl,
             unit = unit,
-            upNextRoutineId = upNextId
+            todayRoutineId = todayRoutine?.routine?.id,
+            weeklyWorkingSets = workingSets,
+            weeklyStreakCount = consistency.weeklyStreakCount,
+            weeklyVolumeKg = weeks.last().filter { it.date <= today }.sumOf { it.totalVolumeKg },
+            recentWeeklyVolumePoints = weeks.map { week ->
+                ChartPoint(week.first().date.format(dateFormat), WorkoutMath.toDisplayWeight(
+                    week.filter { it.date <= today }.sumOf { it.totalVolumeKg }, unit
+                ))
+            }
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeTelemetryUi())

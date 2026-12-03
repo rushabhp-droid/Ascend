@@ -106,7 +106,7 @@ import com.ascend.workout.data.local.entity.WorkoutSetEntity
 import com.ascend.workout.data.local.entity.WorkoutSetWithExercise
 import com.ascend.workout.domain.analytics.MesocycleStatus
 import com.ascend.workout.domain.analytics.MuscleRecoveryStatus
-import com.ascend.workout.domain.analytics.RecoveryLevel
+import com.ascend.workout.ui.components.TrendLineChart
 import com.ascend.workout.domain.model.ExerciseTrackingType
 import com.ascend.workout.domain.model.SetType
 import com.ascend.workout.domain.model.TimerMode
@@ -437,15 +437,10 @@ private fun IdleWorkoutDashboard(
     onOpenPlateCalculator: () -> Unit
 ) {
     val trainedMuscles = remember(readiness) {
-        readiness.filter { it.hoursSinceLastTrained != null }.sortedBy { it.readinessPercent }
+        readiness.filter { it.hoursSinceLastTrained != null }.sortedBy { it.hoursSinceLastTrained }.take(3)
     }
-    val heroRoutine = remember(routines, telemetry.upNextRoutineId) {
-        telemetry.upNextRoutineId?.let { id -> routines.firstOrNull { it.routine.id == id } }
-            ?: routines.firstOrNull()
-    }
-    val remainingRoutines = remember(routines, heroRoutine) {
-        val heroId = heroRoutine?.routine?.id
-        if (heroId == null) routines else routines.filterNot { it.routine.id == heroId }
+    val heroRoutine = remember(routines, telemetry.todayRoutineId) {
+        routines.firstOrNull { it.routine.id == telemetry.todayRoutineId }
     }
     val quickCupMl = remember(telemetry.unit) {
         WaterCalculator.defaultQuickCupOptionsMl(telemetry.unit).firstOrNull() ?: 250
@@ -567,7 +562,7 @@ private fun IdleWorkoutDashboard(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "${WaterCalculator.formatTotalVolume(telemetry.todayWaterMl, telemetry.unit)} / ${WaterCalculator.formatTotalVolume(telemetry.waterGoalMl, telemetry.unit)}",
+                                text = WaterCalculator.formatCupSize(telemetry.todayWaterMl, telemetry.unit),
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -645,7 +640,7 @@ private fun IdleWorkoutDashboard(
             }
         }
 
-        item(key = "hero_up_next", contentType = "hero_card") {
+        item(key = "today_routine", contentType = "hero_card") {
             if (heroRoutine != null) {
                 val heroPreview = remember(heroRoutine.exercises) {
                     heroRoutine.exercises
@@ -663,13 +658,13 @@ private fun IdleWorkoutDashboard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PillBadge(
-                            text = "UP NEXT • ${heroRoutine.routine.splitTag}",
+                            text = "TODAY • ${heroRoutine.routine.splitTag}",
                             backgroundColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
                             text = "${heroRoutine.exercises.size} exercises",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -719,21 +714,108 @@ private fun IdleWorkoutDashboard(
                     }
                 }
             } else {
-                Button(
-                    onClick = onStartEmpty,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(999.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
+                AscendCard {
                     Text(
-                        "Start Empty Workout",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        if (routines.isEmpty()) "Create a template in Routines or use AI Routine Builder."
+                        else "No routine scheduled for today.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    FilledTonalButton(onClick = onStartEmpty) {
+                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Text("Start Empty Workout")
+                    }
+                }
+            }
+        }
+
+        item(key = "metrics_heading", contentType = "section_heading") {
+            Text("Today's Readiness & Metrics", style = MaterialTheme.typography.titleLarge)
+        }
+
+        item(key = "readiness_mesocycle", contentType = "readiness_card") {
+            AscendCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Muscle Readiness",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            TermInfoButton(
+                                term = "Mesocycle & Deload",
+                                explanation = "Shows where you are in your current training block and lets you toggle Deload mode (~75% suggested load, ~70% reps) when fatigue accumulates."
+                            )
+                        }
+                        Text(
+                            text = mesocycle.summaryText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = if (mesocycle.deloadSuggested || mesocycle.deloadModeActive) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    FilterChip(
+                        selected = mesocycle.deloadModeActive,
+                        onClick = { onToggleDeload(!mesocycle.deloadModeActive) },
+                        label = { Text(if (mesocycle.deloadModeActive) "Deload On" else "Deload") }
                     )
                 }
+                if (mesocycle.deloadSuggested || mesocycle.blockWeek >= 4) {
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(
+                        onClick = onResetMesocycle,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text("Start New Mesocycle Block")
+                    }
+                }
+                if (trainedMuscles.isEmpty()) {
+                    Text("Complete a workout to see muscle readiness.", style = MaterialTheme.typography.bodySmall)
+                }
+                trainedMuscles.forEach { status ->
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(status.muscleGroup.displayName, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${status.level.label} • ${status.readinessPercent}%",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { status.readinessPercent / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        item(key = "weekly_momentum", contentType = "momentum_card") {
+            AscendCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Weekly Momentum", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    PillBadge("${telemetry.weeklyStreakCount}w Streak")
+                }
+                val setLabel = if (telemetry.weeklyWorkingSets == 1) "working set" else "working sets"
+                Text(
+                    "This Week: ${WorkoutMath.formatWeight(telemetry.weeklyVolumeKg, telemetry.unit)} • ${telemetry.weeklyWorkingSets} $setLabel",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+                )
+                Spacer(Modifier.height(8.dp))
+                TrendLineChart(
+                    points = telemetry.recentWeeklyVolumePoints,
+                    unitSuffix = " ${telemetry.unit.label}",
+                    plotHeight = 76.dp
+                )
             }
         }
 
@@ -763,7 +845,7 @@ private fun IdleWorkoutDashboard(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Copy a tailored prompt, ask any AI model, and paste JSON straight into Ascend.",
+                            "Build a template with your AI model.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -773,170 +855,6 @@ private fun IdleWorkoutDashboard(
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text("Open")
-                    }
-                }
-            }
-        }
-
-        if (trainedMuscles.isNotEmpty() || mesocycle.deloadModeActive || mesocycle.deloadSuggested) {
-            item(key = "readiness_mesocycle", contentType = "readiness_card") {
-                AscendCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "Mesocycle & Readiness",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                TermInfoButton(
-                                    term = "Mesocycle & Deload",
-                                    explanation = "Shows where you are in your current training block and lets you toggle Deload mode (~75% suggested load, ~70% reps) when fatigue accumulates."
-                                )
-                            }
-                            Text(
-                                text = mesocycle.summaryText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (mesocycle.deloadSuggested || mesocycle.deloadModeActive) {
-                                    MaterialTheme.colorScheme.tertiary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                        FilterChip(
-                            selected = mesocycle.deloadModeActive,
-                            onClick = { onToggleDeload(!mesocycle.deloadModeActive) },
-                            label = { Text(if (mesocycle.deloadModeActive) "Deload On" else "Deload") }
-                        )
-                    }
-                    if (mesocycle.deloadSuggested || mesocycle.blockWeek >= 4) {
-                        Spacer(Modifier.height(6.dp))
-                        TextButton(
-                            onClick = onResetMesocycle,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text("Start New Mesocycle Block (Week 1)")
-                        }
-                    }
-                    if (trainedMuscles.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            trainedMuscles.forEach { status ->
-                                val bg = when (status.level) {
-                                    RecoveryLevel.READY -> MaterialTheme.colorScheme.primaryContainer
-                                    RecoveryLevel.RECOVERING -> MaterialTheme.colorScheme.secondaryContainer
-                                    RecoveryLevel.FATIGUED -> MaterialTheme.colorScheme.errorContainer
-                                }
-                                val fg = when (status.level) {
-                                    RecoveryLevel.READY -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    RecoveryLevel.RECOVERING -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    RecoveryLevel.FATIGUED -> MaterialTheme.colorScheme.onErrorContainer
-                                }
-                                PillBadge(
-                                    text = "${status.muscleGroup.displayName} ${status.readinessPercent}%",
-                                    backgroundColor = bg,
-                                    contentColor = fg
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (remainingRoutines.isNotEmpty() || routines.isEmpty()) {
-            item(key = "routines_heading", contentType = "section_heading") {
-                Text(
-                    text = if (heroRoutine != null) "Other Routines" else "Start From Routine",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-        }
-
-        if (routines.isEmpty()) {
-            item(key = "empty_routines", contentType = "empty_card") {
-                AscendCard {
-                    Text(
-                        "No routines yet. Create one in the Routines tab or import with AI!",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        } else {
-            items(
-                items = remainingRoutines,
-                key = { it.routine.id },
-                contentType = { "routine_card" }
-            ) { rw ->
-                val preview = remember(rw.exercises) {
-                    rw.exercises
-                        .sortedBy { it.routineExercise.orderIndex }
-                        .take(3)
-                        .joinToString(" • ") { it.exercise.name }
-                }
-                AscendCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PillBadge(
-                                    text = rw.routine.splitTag,
-                                    backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "${rw.exercises.size} exercises",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = rw.routine.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (preview.isNotBlank()) {
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = preview,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        FilledTonalButton(
-                            onClick = { onStartRoutine(rw.routine.id) },
-                            shape = RoundedCornerShape(999.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                        ) {
-                            Text("Start", fontWeight = FontWeight.SemiBold)
-                        }
                     }
                 }
             }
