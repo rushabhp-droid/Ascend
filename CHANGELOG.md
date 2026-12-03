@@ -10,6 +10,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Direct smartwatch sync.
 
+## [1.5.3] - 2026-12-03
+
+### Changed
+
+- Split the repository facade into focused exercise/routine, workout session, metrics/hydration, and backup/restore delegates, and modularize the ViewModels that consume them.
+- Break up the workout, progress, and hydration UI into smaller screen and component files, including dedicated hydration log/reminder tabs and settings sections.
+- Extract telemetry, analytics, body-stat, history-summary, and routine-structure calculations into testable helpers with JVM regression coverage.
+
 ## [1.5.2] - 2026-12-03
 
 ### Changed
@@ -199,7 +207,8 @@ Initial release (`versionCode = 1`). First public snapshot of the offline-first 
 ### Fixed
 - Nothing (initial release).
 
-[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.3
 [1.5.2]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.2
 [1.5.1]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.1
 [1.5.0]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.0
