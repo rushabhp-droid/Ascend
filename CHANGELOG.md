@@ -10,6 +10,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Direct smartwatch sync.
 
+## [1.5.0] - 2026-12-03
+
+### Added
+
+- Apply a Material You wallpaper-derived color scheme by default on Android 12+, with an expressive dark fallback and an optional AMOLED background that preserves the active accents.
+- Focus the workout home on a Today telemetry strip, a single routine hero, muscle readiness, an eight-week volume trend, and a bottom-docked quick-adjust/rest bar with a compact active header.
+- Use a full-screen routine editor, a three-segment Progress view with heatmap tooltips and session UNDO, and a tabbed hydration sheet with in-context glossary help.
+
+### Changed
+
+- Reduce background work by sharing cold dashboard flows, streaming daily hydration totals from Room, aggregating PR and analytics data in single passes, and caching routine sort keys.
+- Keep Settings state tied to the active ViewModel and reduce recomposition from optional supplied state paths.
+- Re-read stored sets before applying edits and completion so queued quick-adjust values persist consistently.
+
+### Fixed
+
+- Compare rep records against every qualifying earlier-session load, with regression coverage for mixed-load histories.
+- Remove WorkManager's unused network connectivity permission and clean up unused imports and declarations.
+
 ## [1.4.1] - 2026-12-02
 
 ### Changed
