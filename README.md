@@ -2,7 +2,7 @@
 
 **Ascend** (`com.ascend.workout`) is a 100% offline-first Native Android gym workout tracker built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, and **Kotlinx Serialization**. Designed around a dark-first Material You interface with an optional AMOLED Background, it pairs zero-friction set logging with an **AI Prompt → JSON Routine Importer** so you can generate custom splits with any external LLM without accounts, subscriptions, or network permissions.
 
-Ascend 1.5.2 hardens JSON and backup parser limits, notification security, and PIN concurrency control. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.2](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.2/Ascend-1.5.2.apk) · [Changelog](CHANGELOG.md)
+Ascend 1.5.4 adds themed PNG **Workout Summary Picture** sharing and a single-card Today dashboard & widget rollover. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.4](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.4/Ascend-1.5.4.apk) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -57,7 +57,8 @@ Captured on an Android 17 emulator using the starter routines. Tap an image to v
 ### Revamped UI & navigation
 
 - Bottom navigation keeps **Workout**, **Routines**, **Exercises**, and **Progress** one tap away. Routine editing opens in a dedicated full-screen editor with a 2×2 control grid and non-overflowing `CompactIntegerField` inputs.
-- Workout home opens with a **Today Telemetry Strip** (weekly workouts and goal progress, today's hydration total with quick-log, and mesocycle block status) above a single **TODAY** routine with **Start Workout** and **Start Empty Workout**. Below it, Muscle Readiness shows recent recovery and Weekly Momentum tracks your streak, working sets, and eight weeks of training volume. Browse all templates in **Routines**.
+- Workout home opens with a **Today Telemetry Strip** (weekly workouts and goal progress, today's hydration total with quick-log, and mesocycle block status) above a single Today card: before you train, it shows today's scheduled/rotation **TODAY** routine with **Start Workout** and **Start Empty Workout**; once you complete a workout (with ≥1 completed set), it shows only the **Completed Today** summary card (with **Share Picture**) and switches to the next day's workout after 12:00 AM. Below it, Muscle Readiness shows recent recovery and Weekly Momentum tracks your streak, working sets, and eight weeks of training volume. Browse all templates in **Routines**.
+- Generate and share a themed `1080×1350` PNG **Workout Summary Picture** (`WorkoutShareCardRenderer` + `FileProvider`) from the post-workout summary dialog, Home's Completed Today card, and the **Progress → History** session detail sheet.
 - During a workout, a compact two-line header, auto-collapsed completed exercises, a bottom-docked thumb quick-adjust bar (±weight/±reps or ±5s/±1min, complete/undo), and a separate docked `RestTimerBanner` keep logging controls reachable without covering set rows.
 - Progress uses a 3-segment **Analytics | History | Body Log** switcher. The consistency heatmap adds month headers, an intensity legend, and tap-to-inspect day tooltips; deleting a completed session is non-destructive and surfaced through an **UNDO** snackbar.
 - Hydration uses a tabbed sheet: **Log & Today** for quick/manual logging, and **Goal & Reminders** for the daily goal and reminder schedule.
@@ -80,8 +81,8 @@ Captured on an Android 17 emulator using the starter routines. Tap an image to v
 ### Health Connect and workout shortcuts
 
 - In Settings, grant Health Connect access to exercise sessions and body weight. Manual sync sends up to 40 completed sessions and 50 weight entries through on-device IPC. It reads external weights from the past 30 days and counts external sessions from the past 14 days. Watch data comes through apps that write to Health Connect. Optional auto-sync exports newly finished workouts and newly logged weights.
-- With App Lock off, the **home screen widget** and **Quick Settings tile** use the non-exported `WorkoutShortcut` activity alias: they open your active workout or start the first routine in day order, and open Workout if neither exists. The public launcher ignores shortcut extras. Widget and tile commands are not accepted from arbitrary external callers.
-- The Glance widget collects Room changes for the active session and routines, so its session name, completed-set counter, next-set target, and shortcut update live. An active session with a pending set exposes **Log Set ✓**: it completes the next set, starts that exercise’s rest timer, and refreshes the widget and tile. The action re-checks App Lock before mutating workout state. Ascend also requests a widget refresh after set completion, add, delete, warm-up insertion, exercise swap, and routine changes.
+- With App Lock off, the **home screen widget** and **Quick Settings tile** use the non-exported `WorkoutShortcut` activity alias: they open your active workout, open today's completed workout summary/share flow, or start today's scheduled/rotation workout (`RoutineSorter.selectTodayRoutine`), falling back to Workout if no routine exists. The public launcher ignores shortcut extras. Widget and tile commands are not accepted from arbitrary external callers.
+- The Glance widget uses `AscendWidgetStateMapper` and collects Room changes for the active session, routines, and completed sessions so its state updates live across three unlocked modes: an active workout with **Log Set ✓** (completing the next set, starting that exercise's rest timer, and refreshing the widget and tile after re-checking App Lock), `COMPLETED TODAY` stats and exercise summary with a **Share** shortcut (shown once a workout with ≥1 completed set finishes until 12:00 AM), or today's scheduled/rotation workout with an exercise preview. Ascend schedules an automatic midnight `AlarmManager` refresh when App Lock is off so the widget and tile roll over to the next day's workout after 12:00 AM, and requests refreshes after set completion, add, delete, warm-up insertion, exercise swap, and routine changes.
 - With App Lock on, both shortcuts show a generic prompt to open Ascend and hide workout and routine details; the widget switches off its Room collections. Changing App Lock requests updates for both. If Ascend is locked when you tap a shortcut, the command remains pending through recreation and runs only after unlock and onboarding are satisfied.
 
 ### App Lock & Backups
@@ -111,38 +112,44 @@ Captured on an Android 17 emulator using the starter routines. Tap an image to v
 Ascend follows a clean single-activity offline-first architecture with manual DI (`AppContainer`) and canonical metric storage (`kg`, `cm`, distance in meters, and water in milliliters) converted to/from `kg`/`lbs`, `cm`/`ft-in`, `km`/`mi`, and `ml`/`fl oz` at the ViewModel/UI boundary:
 
 ```text
-app/src/main/java/com/ascend/workout/
-├── AscendApplication.kt             # Initializes AppContainer & seeds starter catalog
-├── MainActivity.kt                  # Edge-to-edge NavHost, onboarding, shortcuts & App Lock
-├── di/AppContainer.kt               # Manual DI container (DB, Preferences, Repo, Timer, lock, Health Connect, hydration reminders)
-├── data/
-│   ├── local/
-│   │   ├── AscendDatabase.kt        # Room DB (7 entities, v4 schema export enabled)
-│   │   ├── Converters.kt            # Enum type converters, including ExerciseTrackingType
-│   │   ├── SeedData.kt              # 31 starter exercises + 3 PPL templates
-│   │   ├── dao/Daos.kt              # ExerciseDao, RoutineDao, WorkoutDao, BodyMetricDao, WaterIntakeDao
-│   │   └── entity/Entities.kt       # Room entities, tracking fields & @Relation wrappers
-│   ├── preferences/UserPreferences.kt # SharedPreferences + StateFlows (settings, profile, mesocycle)
-│   ├── repository/AscendRepository.kt # Transactional DB operations, swaps, sync & PR detection
-│   └── security/                    # AppLockManager and Keystore-backed LockSecretsStore
-├── domain/
-│   ├── ai/AiRoutineCodec.kt         # Prompt builder & resilient AI JSON importer
-│   ├── analytics/TrainingAnalytics.kt # Heatmap, streaks, readiness & mesocycle calculations
-│   ├── export/DataExportCodec.kt    # Full JSON snapshot serializer/decoder
-│   ├── model/Enums.kt               # MuscleGroup, Equipment, SetType, ExerciseTrackingType, etc.
-│   ├── overload/OverloadAdvisor.kt  # Progression and deload suggestions
-│   ├── security/PinHasher.kt        # PBKDF2 PIN hashing and verification
-│   └── util/                        # WorkoutMath, WaterCalculator, PrRecalculator, RoutineSorter, plates, warm-ups
-├── health/HealthConnectSyncManager.kt # On-device session and weight sync
-├── hydration/                       # AlarmManager water reminders and quick-add receiver
-├── timer/WorkoutTimerManager.kt     # Elapsed-realtime countdowns, beep, vibration, alerts
-├── widget/AscendWorkoutWidget.kt    # Glance widget, live Room state & CompleteNextSetAction
-├── tile/AscendQuickTileService.kt   # Quick Settings shortcuts through WorkoutShortcut
-└── ui/
-    ├── theme/Theme.kt               # Material You default + Expressive fallback + optional AMOLED Background
-    ├── components/                  # CommonComponents (TermInfoButton, CompactIntegerField), tools & tabbed hydration sheets
-    ├── viewmodel/                   # Workout, Routines, Progress & Library view models
-    └── screens/                     # PhysiqueSetup, Workout, Routines/RoutineEditor, AiRoutine, Exercises, Progress, Settings
+app/src/main/
+├── java/com/ascend/workout/
+│   ├── AscendApplication.kt             # Initializes AppContainer & seeds starter catalog
+│   ├── MainActivity.kt                  # Edge-to-edge FragmentActivity, AppLockScreen, FLAG_SECURE & shortcut dispatch
+│   ├── di/AppContainer.kt               # Manual DI container (DB, Preferences, Repo, Timer, lock, Health Connect, hydration reminders)
+│   ├── data/
+│   │   ├── local/
+│   │   │   ├── AscendDatabase.kt        # Room DB (7 entities, v4 schema export enabled)
+│   │   │   ├── Converters.kt            # Enum type converters, including ExerciseTrackingType
+│   │   │   ├── SeedData.kt              # 31 starter exercises + 3 PPL templates
+│   │   │   ├── dao/Daos.kt              # ExerciseDao, RoutineDao, WorkoutDao, BodyMetricDao, WaterIntakeDao
+│   │   │   └── entity/Entities.kt       # Room entities, tracking fields & @Relation wrappers
+│   │   ├── preferences/UserPreferences.kt # SharedPreferences + StateFlows (settings, profile, mesocycle)
+│   │   ├── repository/                  # AscendRepository facade + ExerciseAndRoutine, WorkoutSession, MetricsAndHydration & BackupRestore delegates
+│   │   └── security/                    # AppLockManager and Keystore-backed LockSecretsStore
+│   ├── domain/
+│   │   ├── ai/AiRoutineCodec.kt         # Prompt builder & resilient AI JSON importer
+│   │   ├── analytics/TrainingAnalytics.kt # Heatmap, streaks, readiness & mesocycle calculations
+│   │   ├── export/DataExportCodec.kt    # Full JSON snapshot serializer/decoder
+│   │   ├── model/Enums.kt               # MuscleGroup, Equipment, SetType, ExerciseTrackingType, etc.
+│   │   ├── overload/OverloadAdvisor.kt  # Progression and deload suggestions
+│   │   ├── security/PinHasher.kt        # PBKDF2 PIN hashing and verification
+│   │   └── util/                        # WorkoutMath, WaterCalculator, PrRecalculator, RoutineSorter, plates, warm-ups
+│   ├── health/HealthConnectSyncManager.kt # On-device session and weight sync
+│   ├── hydration/                       # AlarmManager water reminders and quick-add receiver
+│   ├── timer/WorkoutTimerManager.kt     # Elapsed-realtime countdowns, beep, vibration, alerts
+│   ├── widget/
+│   │   ├── AscendWorkoutWidget.kt       # Glance widget, midnight AlarmManager refresh & CompleteNextSetAction
+│   │   └── AscendWidgetStateMapper.kt   # Pure widget snapshot mapper (active, completed-today, rotation, locked)
+│   ├── tile/AscendQuickTileService.kt   # Quick Settings shortcuts through WorkoutShortcut
+│   └── ui/
+│       ├── navigation/AscendNavHost.kt  # NavHost, onboarding gate, bottom nav & pending shortcut handling
+│       ├── share/WorkoutShareCardRenderer.kt # 1080×1350 PNG workout summary card & FileProvider sharing
+│       ├── theme/                       # Theme.kt + WallpaperColorScheme.kt (Material You + Expressive fallback + AMOLED)
+│       ├── components/                  # CommonComponents, WorkoutToolsSheets, HydrationSheets, HydrationLogTab & HydrationGoalRemindersTab
+│       ├── viewmodel/                   # Workout/Routines/ProgressAndLibrary ViewModels + WorkoutTelemetryCalculators & ProgressCalculators
+│       └── screens/                     # Workout/WorkoutHome/ActiveWorkout + ExerciseLogCard/SetRowItem/RestTimerBanner/ExercisePickerSheet, Routines/RoutineEditor, AiRoutine, Exercises, Progress + Analytics/History/BodyMetrics tabs, SettingsSheet/Sections/PinDialogs, PhysiqueSetup & AppLock
+└── res/xml/file_paths.xml               # FileProvider path (`shared_cards/`) for PNG workout card sharing
 ```
 
 All features live in the existing `app` module. The workout sheets in `ui/components/WorkoutToolsSheets.kt` use `domain/util/PlateCalculator.kt`, `domain/util/WarmupGenerator.kt`, and the interval modes in `timer/WorkoutTimerManager.kt`. Analytics live in `domain/analytics/TrainingAnalytics.kt`; progression logic lives in `domain/overload/OverloadAdvisor.kt`; historical PR flags come from `domain/util/PrRecalculator.kt`; hydration math lives in `domain/util/WaterCalculator.kt`. Android integration entry points are `health/HealthConnectSyncManager.kt`, `hydration/WaterReminderManager.kt`, `widget/AscendWorkoutWidget.kt`, and `tile/AscendQuickTileService.kt`.
@@ -223,13 +230,13 @@ Use `./build-apk.sh` (auto-discovers JDK `17`–`25` and the Android SDK, uses l
 The script signs local release APKs with this machine's debug key so they can update a debug installation signed on the same machine. GitHub release APKs use the project’s release signing key so Android can install updates over earlier published versions.
 
 ### Unit Tests and Lint
-Unit tests live under `app/src/test/java/com/ascend/workout/` (`WorkoutMathTest`, `WaterCalculatorTest`, `RoutineSorterTest`, `PinHasherTest`, `AiRoutineCodecTest`, `OverloadAdvisorTest`, `PlateCalculatorAndWarmupTest`, `DataExportCodecTest`, `PrRecalculatorTest`, `TrainingAnalyticsTest`, and `ThemeColorSchemeTest`), and instrumented Room migration tests for `v1 → v2`, `v2 → v3`, and `v3 → v4` live under `app/src/androidTest/java/com/ascend/workout/AscendMigrationTest.kt`:
+Unit tests live under `app/src/test/java/com/ascend/workout/` (`WorkoutMathTest`, `WaterCalculatorTest`, `RoutineSorterTest`, `PinHasherTest`, `AiRoutineCodecTest`, `OverloadAdvisorTest`, `PlateCalculatorAndWarmupTest`, `DataExportCodecTest`, `PrRecalculatorTest`, `TrainingAnalyticsTest`, `ThemeColorSchemeTest`, `ProgressCalculatorsTest`, `WorkoutTelemetryCalculatorsTest`, `AscendWidgetStateMapperTest`, and `WorkoutShareModelTest`), and instrumented Room migration tests for `v1 → v2`, `v2 → v3`, and `v3 → v4` live under `app/src/androidTest/java/com/ascend/workout/AscendMigrationTest.kt`:
 
 ```bash
 ./gradlew testDebugUnitTest lintDebug
 ```
 
-For 1.5.2, all 51 JVM tests passed. The most recent lint run reported 0 errors and 1 warning about a newer Compose BOM. Instrumented migration tests were not rerun for this release.
+For 1.5.4, all 91 JVM tests passed. The most recent lint run reported 0 errors and 2 GradleDependency notices. Instrumented migration tests were not rerun for this release.
 
 ---
 

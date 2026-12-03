@@ -10,6 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Direct smartwatch sync.
 
+## [1.5.4] - 2026-12-03
+
+### Added
+
+- Generate and share a themed `1080×1350` PNG summary card of any completed workout (`WorkoutShareCardRenderer` + `FileProvider`) from the post-workout summary dialog, Home's Completed Today card, and Progress → History session detail sheet.
+
+### Changed
+
+- Display a single Today workout card on the dashboard: once you complete a workout (with at least one completed set), show only that Completed Today card and switch to the next scheduled/rotation workout after 12:00 AM.
+- Update the Glance home-screen widget and Quick Settings tile to track today's active, completed-today (with a Share shortcut), or next rotation workout accurately, with automatic midnight alarm refreshes when App Lock is off.
+- Add unit test coverage for `RoutineSorter.selectTodayRoutine`, `AscendWidgetStateMapper`, and `buildShareSummaryModel`.
+
 ## [1.5.3] - 2026-12-03
 
 ### Changed
