@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.ascend.workout.di.AppContainer
 import com.ascend.workout.tile.AscendQuickTileService
 import com.ascend.workout.ui.navigation.AscendNavHost
@@ -28,6 +29,7 @@ import com.ascend.workout.ui.theme.isAscendDarkTheme
 import com.ascend.workout.widget.AscendWidgetIntents
 import com.ascend.workout.widget.AscendWorkoutWidget
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 private const val STATE_PENDING_ACTION = "pending_launch_action"
 private const val STATE_PENDING_ROUTINE = "pending_launch_routine"
@@ -156,6 +158,15 @@ class MainActivity : FragmentActivity() {
             action = if (isHealthRationale) "health_rationale" else action,
             routineId = routineId
         )
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::appContainer.isInitialized && !appContainer.preferences.settings.value.appLockEnabled) {
+            lifecycleScope.launch {
+                AscendWorkoutWidget.refresh(applicationContext)
+            }
+        }
     }
 
     override fun onStop() {

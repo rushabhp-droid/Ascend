@@ -10,11 +10,14 @@ import androidx.core.service.quicksettings.TileServiceCompat
 import com.ascend.workout.AscendApplication
 import com.ascend.workout.domain.util.RoutineSorter
 import com.ascend.workout.widget.AscendWidgetIntents
+import com.ascend.workout.widget.AscendWidgetStateMapper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
 
 class AscendQuickTileService : TileService() {
 
@@ -40,22 +43,43 @@ class AscendQuickTileService : TileService() {
                 tile.updateTile()
                 return@launch
             }
-            container.repository.ensureSeeded()
-            val active = container.repository.getActiveSessionOnce()
-            val nextRoutine = RoutineSorter.sortByDay(container.repository.getRoutinesOnce()).firstOrNull()
-            nextRoutineId = if (active == null) nextRoutine?.routine?.id else null
+            val repository = container.repository
+            repository.ensureSeeded()
+            val active = repository.getActiveSessionOnce()
+            val routines = repository.getRoutinesOnce()
+            val completed = repository.getCompletedSessionsOnce()
+            val zoneId = ZoneId.systemDefault()
+            val today = LocalDate.now(zoneId)
+            val sorted = RoutineSorter.sortByDay(routines)
+            val todayRoutine = RoutineSorter.selectTodayRoutine(sorted, completed, today, zoneId)
+            val todayCompleted = AscendWidgetStateMapper.findTodayCompletedSession(
+                completedSessions = completed,
+                today = today,
+                zoneId = zoneId
+            )
+            nextRoutineId = if (active == null && todayCompleted == null) todayRoutine?.routine?.id else null
 
-            if (active != null) {
-                tile.state = Tile.STATE_ACTIVE
-                tile.label = "Ascend Live"
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    tile.subtitle = active.session.name
+            when {
+                active != null -> {
+                    tile.state = Tile.STATE_ACTIVE
+                    tile.label = "Ascend Live"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        tile.subtitle = active.session.name
+                    }
                 }
-            } else {
-                tile.state = Tile.STATE_INACTIVE
-                tile.label = "Start Workout"
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    tile.subtitle = nextRoutine?.routine?.name ?: "Quick Workout"
+                todayCompleted != null -> {
+                    tile.state = Tile.STATE_INACTIVE
+                    tile.label = "Done Today"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        tile.subtitle = todayCompleted.session.name
+                    }
+                }
+                else -> {
+                    tile.state = Tile.STATE_INACTIVE
+                    tile.label = "Start Today"
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        tile.subtitle = todayRoutine?.routine?.name ?: "Quick Workout"
+                    }
                 }
             }
             tile.updateTile()

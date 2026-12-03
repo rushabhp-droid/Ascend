@@ -112,8 +112,10 @@ fun AscendNavHost(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, workoutVm) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                workoutVm.flushPendingUpdatesAsync()
+            when (event) {
+                Lifecycle.Event.ON_START -> workoutVm.refreshCalendarDay()
+                Lifecycle.Event.ON_STOP -> workoutVm.flushPendingUpdatesAsync()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -133,6 +135,8 @@ fun AscendNavHost(
         if (hasCompletedOnboarding) {
             if (cmd.action == AscendWidgetIntents.ACTION_START_ROUTINE && cmd.routineId != null) {
                 workoutVm.startFromRoutine(cmd.routineId)
+            } else if (cmd.action == AscendWidgetIntents.ACTION_SHARE_TODAY_WORKOUT) {
+                workoutVm.openTodayCompletedSummary()
             }
             navController.navigate(TopTab.Workout.route) {
                 popUpTo(navController.graph.findStartDestination().id) {

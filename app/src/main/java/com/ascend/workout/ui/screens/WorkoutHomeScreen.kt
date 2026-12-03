@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -37,10 +38,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ascend.workout.R
 import com.ascend.workout.data.local.entity.RoutineWithExercises
+import com.ascend.workout.data.local.entity.WorkoutSessionWithSets
 import com.ascend.workout.domain.analytics.MesocycleStatus
 import com.ascend.workout.domain.analytics.MuscleRecoveryStatus
 import com.ascend.workout.domain.util.WaterCalculator
@@ -57,6 +61,8 @@ internal fun IdleWorkoutDashboard(
     readiness: List<MuscleRecoveryStatus>,
     mesocycle: MesocycleStatus,
     telemetry: HomeTelemetryUi,
+    todayCompletedSession: WorkoutSessionWithSets? = null,
+    onShareTodayWorkout: (WorkoutSessionWithSets) -> Unit = {},
     onQuickLogWater: (Int) -> Unit,
     onToggleDeload: (Boolean) -> Unit,
     onResetMesocycle: () -> Unit,
@@ -271,17 +277,21 @@ internal fun IdleWorkoutDashboard(
             }
         }
 
-        item(key = "today_routine", contentType = "hero_card") {
-            if (heroRoutine != null) {
-                val heroPreview = remember(heroRoutine.exercises) {
-                    heroRoutine.exercises
-                        .sortedBy { it.routineExercise.orderIndex }
-                        .take(3)
-                        .joinToString(" • ") { it.exercise.name }
+        if (todayCompletedSession != null) {
+            item(key = "completed_today", contentType = "completed_today") {
+                val session = todayCompletedSession.session
+                val endMillis = session.finishedAt ?: session.startedAt
+                val durationSec = ((endMillis - session.startedAt) / 1000L).coerceAtLeast(0L)
+                val completedSets = remember(todayCompletedSession.sets) {
+                    todayCompletedSession.sets.count { it.set.isCompleted }
                 }
+                val prCount = remember(todayCompletedSession.sets) {
+                    todayCompletedSession.sets.count { it.set.isCompleted && it.set.hasAnyPr }
+                }
+                val setLabel = pluralStringResource(R.plurals.set_count, completedSets, completedSets)
                 AscendCard(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                    borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -289,80 +299,148 @@ internal fun IdleWorkoutDashboard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PillBadge(
-                            text = "TODAY • ${heroRoutine.routine.splitTag}",
-                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            text = "COMPLETED TODAY",
+                            backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
-                        Text(
-                            text = "${heroRoutine.exercises.size} exercises",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (prCount > 0) {
+                            PillBadge(
+                                text = "$prCount PR",
+                                backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = heroRoutine.routine.name,
+                        text = session.name.ifBlank { "Workout" },
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    if (heroPreview.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = heroPreview,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${WorkoutMath.formatDurationSeconds(durationSec)} • ${WorkoutMath.formatWeight(session.totalVolumeKg, telemetry.unit)} • $setLabel",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = { onStartRoutine(heroRoutine.routine.id) },
+                        onClick = { onShareTodayWorkout(todayCompletedSession) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
                         shape = RoundedCornerShape(999.dp)
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Start Workout",
+                            text = "Share Picture",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(
-                        onClick = onStartEmpty,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Start Empty Workout", fontWeight = FontWeight.Medium)
-                    }
                 }
-            } else {
-                AscendCard {
-                    Text(
-                        text = if (routines.isEmpty()) "Create a template in Routines or use AI Routine Builder."
-                        else "No routine scheduled for today.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FilledTonalButton(
-                        onClick = onStartEmpty,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                        shape = RoundedCornerShape(999.dp)
+            }
+        } else {
+            item(key = "today_routine", contentType = "hero_card") {
+                if (heroRoutine != null) {
+                    val heroPreview = remember(heroRoutine.exercises) {
+                        heroRoutine.exercises
+                            .sortedBy { it.routineExercise.orderIndex }
+                            .take(3)
+                            .joinToString(" • ") { it.exercise.name }
+                    }
+                    AscendCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Start Empty Workout", fontWeight = FontWeight.Medium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PillBadge(
+                                text = "TODAY • ${heroRoutine.routine.splitTag}",
+                                backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "${heroRoutine.exercises.size} exercises",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = heroRoutine.routine.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (heroPreview.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = heroPreview,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Button(
+                            onClick = { onStartRoutine(heroRoutine.routine.id) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Start Workout",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FilledTonalButton(
+                            onClick = onStartEmpty,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Start Empty Workout", fontWeight = FontWeight.Medium)
+                        }
+                    }
+                } else {
+                    AscendCard {
+                        Text(
+                            text = if (routines.isEmpty()) "Create a template in Routines or use AI Routine Builder."
+                            else "No routine scheduled for today.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FilledTonalButton(
+                            onClick = onStartEmpty,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Start Empty Workout", fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }

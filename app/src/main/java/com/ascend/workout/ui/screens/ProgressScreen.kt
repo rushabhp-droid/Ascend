@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,19 +24,25 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ascend.workout.data.local.entity.WorkoutSessionWithSets
+import com.ascend.workout.ui.share.rememberWorkoutSharePalette
+import com.ascend.workout.ui.share.renderAndShareWorkoutCard
 import com.ascend.workout.ui.viewmodel.ProgressAndLibraryViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +60,12 @@ fun ProgressScreen(
     var inspectedSession by remember { mutableStateOf<WorkoutSessionWithSets?>(null) }
     var showLogBodyDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sharePalette = rememberWorkoutSharePalette()
+    var isSharingPicture by remember { mutableStateOf(false) }
+    var shareError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(lastDeletedSession?.session?.id) {
         val deleted = lastDeletedSession ?: return@LaunchedEffect
@@ -87,12 +100,44 @@ fun ProgressScreen(
             SessionDetailSheet(
                 sessionWithSets = sw,
                 unit = settings.weightUnit,
+                onShare = {
+                    if (!isSharingPicture) {
+                        isSharingPicture = true
+                        scope.launch {
+                            try {
+                                renderAndShareWorkoutCard(
+                                    context = context,
+                                    sessionWithSets = sw,
+                                    unit = settings.weightUnit,
+                                    palette = sharePalette
+                                ).onFailure { error ->
+                                    shareError = error.localizedMessage?.takeIf { it.isNotBlank() }
+                                        ?: "Unable to generate workout summary picture."
+                                }
+                            } finally {
+                                isSharingPicture = false
+                            }
+                        }
+                    }
+                },
                 onDelete = {
                     viewModel.deleteCompletedSessionWithUndo(sw)
                     inspectedSession = null
                 }
             )
         }
+    }
+
+    shareError?.let { errorMessage ->
+        AlertDialog(
+            onDismissRequest = { shareError = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Share Failed") },
+            text = { Text(errorMessage) },
+            confirmButton = {
+                TextButton(onClick = { shareError = null }) { Text("OK") }
+            }
+        )
     }
 
     Box(

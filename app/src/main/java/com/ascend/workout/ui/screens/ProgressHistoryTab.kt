@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -129,6 +130,7 @@ internal fun HistoryTab(
 internal fun SessionDetailSheet(
     sessionWithSets: WorkoutSessionWithSets,
     unit: WeightUnit,
+    onShare: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     val grouped = remember(sessionWithSets.sets) {
@@ -156,12 +158,21 @@ internal fun SessionDetailSheet(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Rounded.DeleteOutline,
-                    contentDescription = "Delete session",
-                    tint = MaterialTheme.colorScheme.error
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onShare) {
+                    Icon(
+                        Icons.Rounded.Share,
+                        contentDescription = "Share workout picture",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete session",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
         if (sessionWithSets.session.notes.isNotBlank()) {

@@ -3,22 +3,22 @@ package com.ascend.workout.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -29,21 +29,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ascend.workout.data.local.entity.ExerciseEntity
+import com.ascend.workout.data.local.entity.WorkoutSessionWithSets
 import com.ascend.workout.domain.model.WeightUnit
 import com.ascend.workout.domain.util.WarmupSetPlan
 import com.ascend.workout.domain.util.WorkoutMath
 import com.ascend.workout.ui.components.IntervalTimerSheetContent
 import com.ascend.workout.ui.components.PlateAndWarmupSheetContent
+import com.ascend.workout.ui.share.rememberWorkoutSharePalette
+import com.ascend.workout.ui.share.renderAndShareWorkoutCard
 import com.ascend.workout.ui.viewmodel.FinishedWorkoutSummary
 import com.ascend.workout.ui.viewmodel.WorkoutViewModel
+import kotlinx.coroutines.launch
 
 private data class PlateCalculatorLaunch(
     val exerciseId: Long?,
@@ -73,11 +79,54 @@ fun WorkoutScreen(
     var plateCalculatorLaunch by remember { mutableStateOf<PlateCalculatorLaunch?>(null) }
     var showIntervalTimerSheet by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sharePalette = rememberWorkoutSharePalette()
+    var isSharingPicture by remember { mutableStateOf(false) }
+    var shareError by remember { mutableStateOf<String?>(null) }
+
+    val shareSessionPicture: (WorkoutSessionWithSets) -> Unit = { sessionWithSets ->
+        if (!isSharingPicture) {
+            isSharingPicture = true
+            scope.launch {
+                try {
+                    renderAndShareWorkoutCard(
+                        context = context,
+                        sessionWithSets = sessionWithSets,
+                        unit = settings.weightUnit,
+                        palette = sharePalette
+                    ).onFailure { error ->
+                        shareError = error.localizedMessage?.takeIf { it.isNotBlank() }
+                            ?: "Unable to generate workout summary picture."
+                    }
+                } finally {
+                    isSharingPicture = false
+                }
+            }
+        }
+    }
+
     lastSummary?.let { summary ->
         WorkoutSummaryDialog(
             summary = summary,
             unit = settings.weightUnit,
+            isSharing = isSharingPicture,
+            onSharePicture = summary.sessionWithSets?.let { sessionWithSets ->
+                { shareSessionPicture(sessionWithSets) }
+            },
             onDismiss = viewModel::dismissSummary
+        )
+    }
+
+    shareError?.let { errorMessage ->
+        AlertDialog(
+            onDismissRequest = { shareError = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Share Failed") },
+            text = { Text(errorMessage) },
+            confirmButton = {
+                TextButton(onClick = { shareError = null }) { Text("OK") }
+            }
         )
     }
 
@@ -258,11 +307,14 @@ fun WorkoutScreen(
         val readiness by viewModel.muscleReadiness.collectAsStateWithLifecycle()
         val mesocycle by viewModel.mesocycleStatus.collectAsStateWithLifecycle()
         val telemetry by viewModel.homeTelemetry.collectAsStateWithLifecycle()
+        val todayCompletedSession by viewModel.todayCompletedSession.collectAsStateWithLifecycle()
         IdleWorkoutDashboard(
             routines = routines,
             readiness = readiness,
             mesocycle = mesocycle,
             telemetry = telemetry,
+            todayCompletedSession = todayCompletedSession,
+            onShareTodayWorkout = shareSessionPicture,
             onQuickLogWater = viewModel::quickLogWater,
             onToggleDeload = viewModel::setDeloadModeEnabled,
             onResetMesocycle = viewModel::resetMesocycleBlock,
@@ -339,6 +391,8 @@ fun WorkoutScreen(
 private fun WorkoutSummaryDialog(
     summary: FinishedWorkoutSummary,
     unit: WeightUnit,
+    isSharing: Boolean = false,
+    onSharePicture: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -369,6 +423,22 @@ private fun WorkoutSummaryDialog(
                         color = MaterialTheme.colorScheme.tertiary,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+        },
+        dismissButton = onSharePicture?.let { shareAction ->
+            {
+                FilledTonalButton(
+                    onClick = shareAction,
+                    enabled = !isSharing
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share Picture")
                 }
             }
         },

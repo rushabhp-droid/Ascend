@@ -248,7 +248,8 @@ class WorkoutTelemetryCalculatorsTest {
             makeSession(
                 id = 10L,
                 routineId = 1L,
-                startedAt = wednesday.minusDays(1).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+                startedAt = wednesday.minusDays(1).atTime(10, 0).atZone(zone).toInstant().toEpochMilli(),
+                sets = listOf(makeSet(id = 101L, sessionId = 10L, isCompleted = true))
             )
         )
 
@@ -289,12 +290,14 @@ class WorkoutTelemetryCalculatorsTest {
                 makeSession(
                     id = 202L,
                     routineId = null,
-                    startedAt = thursday.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+                    startedAt = thursday.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+                    sets = listOf(makeSet(id = 2021L, sessionId = 202L, isCompleted = true))
                 ),
                 makeSession(
                     id = 201L,
                     routineId = 10L,
-                    startedAt = thursday.minusDays(2).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+                    startedAt = thursday.minusDays(2).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+                    sets = listOf(makeSet(id = 2011L, sessionId = 201L, isCompleted = true))
                 )
             ),
             today = thursday,
@@ -310,7 +313,8 @@ class WorkoutTelemetryCalculatorsTest {
                 makeSession(
                     id = 203L,
                     routineId = 13L,
-                    startedAt = thursday.minusDays(1).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+                    startedAt = thursday.minusDays(1).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+                    sets = listOf(makeSet(id = 2031L, sessionId = 203L, isCompleted = true))
                 )
             ),
             today = thursday,
@@ -319,6 +323,53 @@ class WorkoutTelemetryCalculatorsTest {
             weeklyGoal = 4
         )
         assertEquals(10L, wrapAround.todayRoutineId)
+
+        // Completing Pull (12L) on Thursday keeps todayRoutineId at 12L same day and flips to Legs (13L) after midnight
+        val yesterdayPush = makeSession(
+            id = 204L,
+            routineId = 10L,
+            startedAt = thursday.minusDays(1).atTime(10, 0).atZone(zone).toInstant().toEpochMilli(),
+            sets = listOf(makeSet(id = 2041L, sessionId = 204L, isCompleted = true))
+        )
+        val todayPullCompleted = makeSession(
+            id = 205L,
+            routineId = 12L,
+            startedAt = thursday.atTime(22, 30).atZone(zone).toInstant().toEpochMilli(),
+            sets = listOf(makeSet(id = 2051L, sessionId = 205L, isCompleted = true))
+        )
+        val sameDayAfterCompletion = WorkoutTelemetryCalculators.buildHomeTrainingTelemetry(
+            sessions = listOf(todayPullCompleted, yesterdayPush),
+            today = thursday,
+            routineList = routines,
+            unit = WeightUnit.KG,
+            weeklyGoal = 4
+        )
+        assertEquals(12L, sameDayAfterCompletion.todayRoutineId)
+
+        val nextDayAfterCompletion = WorkoutTelemetryCalculators.buildHomeTrainingTelemetry(
+            sessions = listOf(todayPullCompleted, yesterdayPush),
+            today = thursday.plusDays(1),
+            routineList = routines,
+            unit = WeightUnit.KG,
+            weeklyGoal = 4
+        )
+        assertEquals(13L, nextDayAfterCompletion.todayRoutineId)
+
+        // Finishing Pull (12L) today with 0 completed sets does not advance rotation even after midnight
+        val todayPullEmpty = makeSession(
+            id = 206L,
+            routineId = 12L,
+            startedAt = thursday.atTime(18, 0).atZone(zone).toInstant().toEpochMilli(),
+            sets = listOf(makeSet(id = 2061L, sessionId = 206L, isCompleted = false))
+        )
+        val nextDayAfterEmpty = WorkoutTelemetryCalculators.buildHomeTrainingTelemetry(
+            sessions = listOf(todayPullEmpty, yesterdayPush),
+            today = thursday.plusDays(1),
+            routineList = routines,
+            unit = WeightUnit.KG,
+            weeklyGoal = 4
+        )
+        assertEquals(12L, nextDayAfterEmpty.todayRoutineId)
 
         // Only weekday-scheduled routines (none matching Thursday) -> null
         val weekdayOnly = WorkoutTelemetryCalculators.buildHomeTrainingTelemetry(

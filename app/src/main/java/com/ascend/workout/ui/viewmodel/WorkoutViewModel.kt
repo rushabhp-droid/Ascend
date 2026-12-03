@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
@@ -98,7 +99,9 @@ class WorkoutViewModel(
         .flowOn(Dispatchers.Default)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
 
-    private val calendarDay = flow {
+    private val _calendarRefreshTrigger = MutableStateFlow(0)
+
+    private val midnightTickerFlow = flow {
         while (true) {
             val zone = ZoneId.systemDefault()
             val day = LocalDate.now(zone)
@@ -106,7 +109,14 @@ class WorkoutViewModel(
             val tomorrow = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             delay((tomorrow - System.currentTimeMillis()).coerceAtLeast(1L))
         }
-    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+    }
+
+    private val calendarDay = combine(
+        midnightTickerFlow,
+        _calendarRefreshTrigger
+    ) { _, _ -> LocalDate.now(ZoneId.systemDefault()) }
+        .distinctUntilChanged()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val todayWaterTotalFlow = calendarDay
@@ -137,6 +147,14 @@ class WorkoutViewModel(
     val homeTelemetry = combine(trainingTelemetry, todayWaterTotalFlow) { training, waterMl ->
         training.copy(todayWaterMl = waterMl)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeTelemetryUi())
+
+    val todayCompletedSession: StateFlow<WorkoutSessionWithSets?> = combine(
+        completedSessionsFlow,
+        calendarDay
+    ) { sessions, today ->
+        findTodayCompletedSession(sessions, today, ZoneId.systemDefault())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val muscleReadiness: StateFlow<List<MuscleRecoveryStatus>> = completedSessionsFlow
         .map { TrainingAnalytics.computeMuscleReadiness(it) }
@@ -263,6 +281,10 @@ class WorkoutViewModel(
             repository.startWorkoutFromRoutine(routineId)
             refreshSystemSurfaces()
         }
+    }
+
+    fun refreshCalendarDay() {
+        _calendarRefreshTrigger.value++
     }
 
     fun dismissRecoveryBanner() {
@@ -477,10 +499,31 @@ class WorkoutViewModel(
                 durationSeconds = durationSec.coerceAtLeast(0L),
                 totalVolumeKg = finished.totalVolumeKg,
                 completedSets = completedWorking.size,
-                prCount = completedWorking.count { it.set.hasAnyPr }
+                prCount = completedWorking.count { it.set.hasAnyPr },
+                sessionWithSets = refreshedSession
             )
             healthSyncManager.syncSessionIfAutoEnabled(finished)
             refreshSystemSurfaces()
+        }
+    }
+
+    fun openTodayCompletedSummary() {
+        viewModelScope.launch {
+            val zone = ZoneId.systemDefault()
+            val today = LocalDate.now(zone)
+            val latestToday = todayCompletedSession.value
+                ?: findTodayCompletedSession(repository.getCompletedSessionsOnce(), today, zone)
+                ?: return@launch
+            val completedSets = latestToday.sets.filter { it.set.isCompleted }
+            val durationSec = (((latestToday.session.finishedAt ?: latestToday.session.startedAt) - latestToday.session.startedAt) / 1000L).coerceAtLeast(0L)
+            _lastSummary.value = FinishedWorkoutSummary(
+                name = latestToday.session.name,
+                durationSeconds = durationSec,
+                totalVolumeKg = latestToday.session.totalVolumeKg,
+                completedSets = completedSets.size,
+                prCount = completedSets.count { it.set.hasAnyPr },
+                sessionWithSets = latestToday
+            )
         }
     }
 
@@ -495,6 +538,19 @@ class WorkoutViewModel(
             refreshSystemSurfaces()
         }
     }
+
+    private fun findTodayCompletedSession(
+        sessions: List<WorkoutSessionWithSets>,
+        today: LocalDate,
+        zone: ZoneId
+    ): WorkoutSessionWithSets? = sessions
+        .asSequence()
+        .filter { sw ->
+            val finishedAt = sw.session.finishedAt ?: return@filter false
+            sw.sets.any { it.set.isCompleted } &&
+                Instant.ofEpochMilli(finishedAt).atZone(zone).toLocalDate() == today
+        }
+        .maxByOrNull { it.session.finishedAt ?: it.session.startedAt }
 
     private suspend fun refreshSystemSurfaces() {
         AscendWorkoutWidget.refresh(appContext)

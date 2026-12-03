@@ -40,7 +40,8 @@ data class FinishedWorkoutSummary(
     val durationSeconds: Long,
     val totalVolumeKg: Double,
     val completedSets: Int,
-    val prCount: Int
+    val prCount: Int,
+    val sessionWithSets: WorkoutSessionWithSets? = null
 )
 
 data class HomeTelemetryUi(
@@ -117,13 +118,7 @@ internal object WorkoutTelemetryCalculators {
                 it.set.isCompleted && !it.set.isWarmup && it.set.setType != SetType.WARMUP
             } else 0
         }
-        val todayRoutine = routineList.firstOrNull { RoutineSorter.scheduledWeekday(it) == today.dayOfWeek.value }
-            ?: run {
-                val rotation = routineList.filter { RoutineSorter.scheduledWeekday(it) == null }
-                val lastId = sessions.firstOrNull { it.session.routineId != null }?.session?.routineId
-                val previous = rotation.indexOfFirst { it.routine.id == lastId }
-                if (rotation.isEmpty()) null else rotation[(previous + 1) % rotation.size]
-            }
+        val todayRoutine = RoutineSorter.selectTodayRoutine(routineList, sessions, today, zone)
         return HomeTelemetryUi(
             workoutsThisWeek = consistency.workoutsThisWeek,
             weeklyGoal = consistency.weeklyGoal,
