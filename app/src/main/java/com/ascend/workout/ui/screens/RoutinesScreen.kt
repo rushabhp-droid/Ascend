@@ -58,7 +58,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ascend.workout.data.local.entity.ExerciseEntity
-import com.ascend.workout.data.local.entity.RoutineWithExercises
 import com.ascend.workout.data.repository.RoutineExerciseInput
 import com.ascend.workout.domain.model.RoutineSource
 import com.ascend.workout.ui.components.AscendCard

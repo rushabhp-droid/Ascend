@@ -4,14 +4,13 @@ import com.ascend.workout.data.local.entity.WorkoutSetEntity
 import com.ascend.workout.domain.model.Equipment
 import com.ascend.workout.domain.model.ExerciseTrackingType
 import com.ascend.workout.domain.model.SetType
+import java.util.TreeMap
 
 data class PrEvaluationResult(
     val is1RmOrPeakPr: Boolean,
     val isRepPr: Boolean,
     val isVolumePr: Boolean
-) {
-    val anyPr: Boolean get() = is1RmOrPeakPr || isRepPr || isVolumePr
-}
+)
 
 /**
  * Computes which [WorkoutSetEntity] rows should have `isPr`, `isRepPr`, and `isVolumePr` flags
@@ -28,7 +27,7 @@ object PrRecalculator {
         if (chronologicalSets.isEmpty()) return emptyList()
 
         val updates = mutableListOf<WorkoutSetEntity>()
-        val priorCompletedSets = mutableListOf<WorkoutSetEntity>()
+        val history = Records(equipment, latestBodyWeightKg, trackingType)
 
         // Group preserves insertion order (sessions are already sorted chronologically by startedAt ASC)
         val bySession = LinkedHashMap<Long, MutableList<WorkoutSetEntity>>()
@@ -37,15 +36,8 @@ object PrRecalculator {
         }
 
         for ((_, sessionSets) in bySession) {
-            val completedInSession = mutableListOf<WorkoutSetEntity>()
             for (set in sessionSets) {
-                val result = evaluateAgainstHistory(
-                    candidate = set,
-                    priorWorkingSets = priorCompletedSets,
-                    equipment = equipment,
-                    latestBodyWeightKg = latestBodyWeightKg,
-                    trackingType = trackingType
-                )
+                val result = history.evaluate(set)
                 if (set.isPr != result.is1RmOrPeakPr ||
                     set.isRepPr != result.isRepPr ||
                     set.isVolumePr != result.isVolumePr
@@ -58,11 +50,8 @@ object PrRecalculator {
                         )
                     )
                 }
-                if (set.isCompleted && isEligibleWorkingSet(set)) {
-                    completedInSession.add(set)
-                }
             }
-            priorCompletedSets.addAll(completedInSession)
+            sessionSets.forEach(history::record)
         }
         return updates
     }
@@ -74,71 +63,78 @@ object PrRecalculator {
         latestBodyWeightKg: Double?,
         trackingType: ExerciseTrackingType = ExerciseTrackingType.WEIGHT_REPS
     ): PrEvaluationResult {
-        if (!candidate.isCompleted || !isEligibleWorkingSet(candidate) || priorWorkingSets.isEmpty()) {
-            return PrEvaluationResult(is1RmOrPeakPr = false, isRepPr = false, isVolumePr = false)
+        if (!candidate.isCompleted || !isEligibleWorkingSet(candidate) || priorWorkingSets.isEmpty()) return noPr
+        val load = WorkoutMath.effectiveLoadKg(candidate.weightKg, equipment, latestBodyWeightKg)
+        val history = Records(equipment, latestBodyWeightKg, trackingType, targetLoad = load)
+        priorWorkingSets.forEach(history::record)
+        return history.evaluate(candidate)
+    }
+
+    private class Records(
+        val equipment: Equipment,
+        val bodyWeightKg: Double?,
+        val trackingType: ExerciseTrackingType,
+        val targetLoad: Double? = null
+    ) {
+        private var bestDuration = 0
+        private var bestDistance = 0.0
+        private var best1Rm = 0.0
+        private var bestVolume = 0.0
+
+        // Reps strictly decrease as load increases. The first qualifying load therefore
+        // gives the best reps across all loads meeting the half-kilogram tolerance.
+        private var bestTargetReps = 0
+        private val repsByLoad = TreeMap<Double, Int>()
+
+        fun record(set: WorkoutSetEntity) {
+            if (!set.isCompleted || !isEligibleWorkingSet(set)) return
+            when (trackingType) {
+                ExerciseTrackingType.TIMED -> bestDuration = maxOf(bestDuration, set.durationSeconds ?: 0)
+                ExerciseTrackingType.CARDIO -> bestDistance = maxOf(bestDistance, set.distanceMeters ?: 0.0)
+                ExerciseTrackingType.WEIGHT_REPS -> {
+                    val load = WorkoutMath.effectiveLoadKg(set.weightKg, equipment, bodyWeightKg)
+                    if (load <= 0 || set.reps <= 0) return
+                    best1Rm = maxOf(best1Rm, WorkoutMath.estimatedOneRepMaxKg(load, set.reps, set.rpe))
+                    bestVolume = maxOf(bestVolume, load * set.reps)
+                    if (targetLoad != null) {
+                        if (load >= targetLoad - 0.5) bestTargetReps = maxOf(bestTargetReps, set.reps)
+                        return
+                    }
+                    if ((repsByLoad.ceilingEntry(load)?.value ?: 0) >= set.reps) return
+                    var lighter = repsByLoad.lowerEntry(load)
+                    while (lighter != null && lighter.value <= set.reps) {
+                        repsByLoad.remove(lighter.key)
+                        lighter = repsByLoad.lowerEntry(load)
+                    }
+                    repsByLoad[load] = set.reps
+                }
+            }
         }
 
-        return when (trackingType) {
-            ExerciseTrackingType.TIMED -> {
-                val duration = candidate.durationSeconds ?: 0
-                val bestPriorDuration = priorWorkingSets.maxOfOrNull { it.durationSeconds ?: 0 } ?: 0
-                val durationPr = duration > 0 && bestPriorDuration > 0 && duration > bestPriorDuration
-                PrEvaluationResult(is1RmOrPeakPr = durationPr, isRepPr = false, isVolumePr = false)
-            }
-            ExerciseTrackingType.CARDIO -> {
-                val distance = candidate.distanceMeters ?: 0.0
-                val bestPriorDist = priorWorkingSets.maxOfOrNull { it.distanceMeters ?: 0.0 } ?: 0.0
-                val distancePr = distance > 0.0 && bestPriorDist > 0.0 && distance > bestPriorDist + 1.0
-                PrEvaluationResult(is1RmOrPeakPr = distancePr, isRepPr = false, isVolumePr = false)
-            }
-            ExerciseTrackingType.WEIGHT_REPS -> {
-                val effectiveLoad = WorkoutMath.effectiveLoadKg(
-                    loggedWeightKg = candidate.weightKg,
-                    equipment = equipment,
-                    latestBodyWeightKg = latestBodyWeightKg
+        fun evaluate(set: WorkoutSetEntity): PrEvaluationResult {
+            if (!set.isCompleted || !isEligibleWorkingSet(set)) return noPr
+            return when (trackingType) {
+                ExerciseTrackingType.TIMED -> PrEvaluationResult(
+                    bestDuration > 0 && (set.durationSeconds ?: 0) > bestDuration, false, false
                 )
-                if (effectiveLoad <= 0.0 || candidate.reps <= 0) {
-                    return PrEvaluationResult(is1RmOrPeakPr = false, isRepPr = false, isVolumePr = false)
-                }
-
-                val current1Rm = WorkoutMath.estimatedOneRepMaxKg(effectiveLoad, candidate.reps, candidate.rpe)
-                val currentSetVol = effectiveLoad * candidate.reps
-
-                var bestPrior1Rm = 0.0
-                var bestPriorVol = 0.0
-                var bestPriorRepsAtOrAboveLoad: Int? = null
-
-                for (prev in priorWorkingSets) {
-                    if (!prev.isCompleted || !isEligibleWorkingSet(prev) || prev.reps <= 0) continue
-                    val prevLoad = WorkoutMath.effectiveLoadKg(prev.weightKg, equipment, latestBodyWeightKg)
-                    if (prevLoad <= 0.0) continue
-
-                    val prev1Rm = WorkoutMath.estimatedOneRepMaxKg(prevLoad, prev.reps, prev.rpe)
-                    if (prev1Rm > bestPrior1Rm) bestPrior1Rm = prev1Rm
-
-                    val prevVol = prevLoad * prev.reps
-                    if (prevVol > bestPriorVol) bestPriorVol = prevVol
-
-                    if (prevLoad >= effectiveLoad - 0.5) {
-                        val currentMax = bestPriorRepsAtOrAboveLoad ?: 0
-                        if (prev.reps > currentMax) {
-                            bestPriorRepsAtOrAboveLoad = prev.reps
-                        }
-                    }
-                }
-
-                val is1RmPr = bestPrior1Rm > 0.0 && current1Rm > bestPrior1Rm + 0.01
-                val isRepPr = bestPriorRepsAtOrAboveLoad != null && candidate.reps > bestPriorRepsAtOrAboveLoad
-                val isVolumePr = bestPriorVol > 0.0 && currentSetVol > bestPriorVol + 0.5
-
-                PrEvaluationResult(
-                    is1RmOrPeakPr = is1RmPr,
-                    isRepPr = isRepPr,
-                    isVolumePr = isVolumePr
+                ExerciseTrackingType.CARDIO -> PrEvaluationResult(
+                    bestDistance > 0 && (set.distanceMeters ?: 0.0) > bestDistance + 1.0, false, false
                 )
+                ExerciseTrackingType.WEIGHT_REPS -> {
+                    val load = WorkoutMath.effectiveLoadKg(set.weightKg, equipment, bodyWeightKg)
+                    if (load <= 0 || set.reps <= 0) return noPr
+                    val priorReps = if (targetLoad != null) bestTargetReps else repsByLoad.ceilingEntry(load - 0.5)?.value ?: 0
+                    PrEvaluationResult(
+                        best1Rm > 0 && WorkoutMath.estimatedOneRepMaxKg(load, set.reps, set.rpe) > best1Rm + 0.01,
+                        priorReps > 0 && set.reps > priorReps,
+                        bestVolume > 0 && load * set.reps > bestVolume + 0.5
+                    )
+                }
             }
         }
     }
+
+    private val noPr = PrEvaluationResult(false, false, false)
 
     private fun isEligibleWorkingSet(set: WorkoutSetEntity): Boolean =
         !set.isWarmup && set.setType != SetType.WARMUP

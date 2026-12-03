@@ -13,6 +13,31 @@ import org.junit.Test
 class PrRecalculatorTest {
 
     @Test
+    fun `rep records compare all qualifying loads from earlier sessions only`() {
+        val baseline = WorkoutSetEntity(
+            id = 1, sessionId = 1, exerciseId = 1, exerciseOrder = 0,
+            setNumber = 1, weightKg = 100.0, reps = 8, isCompleted = true
+        )
+        val history = listOf(
+            baseline,
+            baseline.copy(id = 2, weightKg = 105.0, reps = 10),
+            baseline.copy(id = 3, weightKg = 95.0, reps = 15)
+        )
+        val candidates = listOf(
+            baseline.copy(id = 4, sessionId = 2, weightKg = 100.5, reps = 12),
+            baseline.copy(id = 5, sessionId = 2, weightKg = 105.5, reps = 11),
+            baseline.copy(id = 6, sessionId = 2, weightKg = 105.51, reps = 20),
+            baseline.copy(id = 7, sessionId = 2, weightKg = 95.0, reps = 14)
+        )
+        val updates = PrRecalculator.computeUpdatedPrSets(history + candidates, Equipment.BARBELL, null)
+        val expected = listOf(true, true, false, false)
+        assertEquals(expected, candidates.map { set -> updates.find { it.id == set.id }?.isRepPr ?: false })
+        assertEquals(expected, candidates.map {
+            PrRecalculator.evaluateAgainstHistory(it, history, Equipment.BARBELL, null).isRepPr
+        })
+    }
+
+    @Test
     fun `recalculates historical PR badges after top set edits or deletions`() {
         // Session 1 baseline: 100kg x 5 (~116.67 1RM)
         // Session 2: 105kg x 5 (~122.5 1RM) -> should be PR

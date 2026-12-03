@@ -47,8 +47,6 @@ object AscendColors {
     val TextPrimary = Color(0xFFE4E1E8)
     val TextSecondary = Color(0xFFC8C5D0)
 
-    val Success = Color(0xFF81C784)
-    val Warning = Color(0xFFFFB74D)
     val Danger = Color(0xFFFFB4AB)
 }
 

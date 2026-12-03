@@ -22,7 +22,7 @@ An opt-in **AMOLED Background** toggle in Settings (`amoledBackgroundEnabled`, o
 * **Primary (`#C1C1FF`)**: Primary CTAs, active indicators, and key workout metrics.
 * **Secondary (`#C6C4DD`)**: Secondary labels, hydration quick-log chips, and quiet accents.
 * **Tertiary / Readiness (`#81C784`)**: Success and `Ready` readiness states.
-* **Warning (`#FFB74D`)**: Attention and `Recovering` states; error roles remain in the Material 3 error family.
+* **Recovery status** uses the secondary color roles for Recovering and error roles for Needs Rest in Progress.
 * **Light Fallback**: `#FBF8FF` background/surface with `#4A4D8D` primary.
 
 ### Optional AMOLED Background (dark mode only)

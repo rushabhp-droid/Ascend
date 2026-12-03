@@ -164,7 +164,6 @@ class LockSecretsStore(context: Context) {
     }
 
     companion object {
-        const val PREFS_FILE_XML = "ascend_lock_secrets.xml"
         private const val PREFS_NAME = "ascend_lock_secrets"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "ascend_lock_aes_key_v1"

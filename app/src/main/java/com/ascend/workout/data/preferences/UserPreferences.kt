@@ -1,7 +1,6 @@
 package com.ascend.workout.data.preferences
 
 import android.content.Context
-import android.os.Build
 import androidx.core.content.edit
 import com.ascend.workout.data.security.LockSecretsStore
 import com.ascend.workout.domain.model.AppThemeMode

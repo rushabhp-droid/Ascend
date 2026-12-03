@@ -30,7 +30,6 @@ import com.ascend.workout.domain.model.ExerciseTrackingType
 import com.ascend.workout.domain.model.MuscleGroup
 import com.ascend.workout.domain.model.SetType
 import com.ascend.workout.domain.model.WeightUnit
-import com.ascend.workout.domain.util.WaterCalculator
 import com.ascend.workout.domain.util.WorkoutMath
 import com.ascend.workout.hydration.WaterReminderManager
 import com.ascend.workout.ui.components.ChartPoint
@@ -57,6 +56,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+
+private data class SessionPeak(val timestamp: Long, var oneRepMaxKg: Double)
 
 data class ExerciseStatsUi(
     val bestWeightKg: Double = 0.0,
@@ -244,59 +245,46 @@ class ProgressAndLibraryViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _selectedExerciseId = MutableStateFlow<Long?>(null)
-    val selectedExerciseId: StateFlow<Long?> = _selectedExerciseId.asStateFlow()
 
-    val selectedExerciseStats: StateFlow<ExerciseStatsUi> = combine(
-        _selectedExerciseId,
-        settings.map { it.weightUnit }.distinctUntilChanged(),
-        bodyStatsSummary.map { it.currentWeightKg }.distinctUntilChanged()
-    ) { exId, unit, currentBwKg ->
-        Triple(exId, unit, currentBwKg)
-    }.flatMapLatest { (exId, unit, currentBwKg) ->
-        if (exId == null) {
-            flowOf(ExerciseStatsUi())
-        } else {
-            val equipment = allExercises.value.firstOrNull { it.id == exId }?.equipment ?: Equipment.OTHER
-            repository.observeCompletedSetsForExercise(exId).map { sets ->
-                val working = sets.filter { set ->
-                    val isWarm = set.isWarmup || set.setType == SetType.WARMUP
-                    val effective = WorkoutMath.effectiveLoadKg(set.weightKg, equipment, currentBwKg)
-                    !isWarm && effective > 0.0 && set.reps > 0
+    val selectedExerciseStats: StateFlow<ExerciseStatsUi> = _selectedExerciseId.flatMapLatest { id ->
+        if (id == null) return@flatMapLatest flowOf(ExerciseStatsUi())
+        combine(
+            repository.observeCompletedSetsForExercise(id),
+            allExercises.map { list -> list.firstOrNull { it.id == id }?.equipment ?: Equipment.OTHER }.distinctUntilChanged(),
+            settings.map { it.weightUnit }.distinctUntilChanged(),
+            bodyStatsSummary.map { it.currentWeightKg }.distinctUntilChanged()
+        ) { sets, equipment, unit, currentBwKg ->
+            var bestWeight = 0.0
+            var best1Rm = 0.0
+            var completedSets = 0
+            val peaks = linkedMapOf<Long, SessionPeak>()
+            for (set in sets) {
+                if (set.isWarmup || set.setType == SetType.WARMUP || set.reps <= 0) continue
+                val load = WorkoutMath.effectiveLoadKg(set.weightKg, equipment, currentBwKg)
+                if (load <= 0.0) continue
+                val oneRm = WorkoutMath.estimatedOneRepMaxKg(load, set.reps, set.rpe)
+                completedSets++
+                bestWeight = maxOf(bestWeight, load)
+                best1Rm = maxOf(best1Rm, oneRm)
+                val peak = peaks.getOrPut(set.sessionId) {
+                    SessionPeak(set.completedAt ?: System.currentTimeMillis(), oneRm)
                 }
-                val bestWeight = working.maxOfOrNull {
-                    WorkoutMath.effectiveLoadKg(it.weightKg, equipment, currentBwKg)
-                } ?: 0.0
-                val best1Rm = working.maxOfOrNull {
-                    val effective = WorkoutMath.effectiveLoadKg(it.weightKg, equipment, currentBwKg)
-                    WorkoutMath.estimatedOneRepMaxKg(effective, it.reps, it.rpe)
-                } ?: 0.0
+                peak.oneRepMaxKg = maxOf(peak.oneRepMaxKg, oneRm)
+            }
 
-                val zone = ZoneId.systemDefault()
-                val perSessionBest = working
-                    .groupBy { it.sessionId }
-                    .values
-                    .mapNotNull { sessionSets ->
-                        val top1Rm = sessionSets.maxOfOrNull {
-                            val effective = WorkoutMath.effectiveLoadKg(it.weightKg, equipment, currentBwKg)
-                            WorkoutMath.estimatedOneRepMaxKg(effective, it.reps, it.rpe)
-                        } ?: return@mapNotNull null
-                        val ts = sessionSets.firstOrNull()?.completedAt ?: System.currentTimeMillis()
-                        val dateLabel = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
-                            .format(SHORT_DATE_FMT)
-                        ChartPoint(
-                            label = dateLabel,
-                            value = WorkoutMath.toDisplayWeight(top1Rm, unit)
-                        )
-                    }
-                    .takeLast(12)
-
-                ExerciseStatsUi(
-                    bestWeightKg = bestWeight,
-                    bestEstimated1RmKg = best1Rm,
-                    totalCompletedSets = working.size,
-                    trendPoints = perSessionBest
+            val zone = ZoneId.systemDefault()
+            val perSessionBest = peaks.values.toList().takeLast(12).map { peak ->
+                ChartPoint(
+                    label = Instant.ofEpochMilli(peak.timestamp).atZone(zone).toLocalDate().format(SHORT_DATE_FMT),
+                    value = WorkoutMath.toDisplayWeight(peak.oneRepMaxKg, unit)
                 )
             }
+            ExerciseStatsUi(
+                bestWeightKg = bestWeight,
+                bestEstimated1RmKg = best1Rm,
+                totalCompletedSets = completedSets,
+                trendPoints = perSessionBest
+            )
         }
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExerciseStatsUi())
@@ -308,14 +296,21 @@ class ProgressAndLibraryViewModel(
         profile.map { it.daysPerWeek }.distinctUntilChanged()
     ) { sessions, (unit, blockStart, deloadActive), weeklyGoal ->
         val totalVol = sessions.sumOf { it.session.totalVolumeKg }
-        val oneRmPrs = sessions.sumOf { s -> s.sets.count { it.set.isPr } }
-        val repPrs = sessions.sumOf { s -> s.sets.count { it.set.isRepPr } }
-        val volumePrs = sessions.sumOf { s -> s.sets.count { it.set.isVolumePr } }
-        val totalPrs = sessions.sumOf { s -> s.sets.count { it.set.hasAnyPr } }
+        var oneRmPrs = 0
+        var repPrs = 0
+        var volumePrs = 0
+        var totalPrs = 0
+        sessions.forEach { session ->
+            session.sets.forEach { (set) ->
+                if (set.isPr) oneRmPrs++
+                if (set.isRepPr) repPrs++
+                if (set.isVolumePr) volumePrs++
+                if (set.hasAnyPr) totalPrs++
+            }
+        }
 
         val zone = ZoneId.systemDefault()
         val byWeek = sessions
-            .sortedBy { it.session.startedAt }
             .groupBy { s ->
                 Instant.ofEpochMilli(s.session.startedAt)
                     .atZone(zone)
@@ -334,7 +329,7 @@ class ProgressAndLibraryViewModel(
             }
 
         val sevenDaysAgoMillis = System.currentTimeMillis() - (7L * 24L * 3600L * 1000L)
-        val hardSetsByMuscle = sessions
+        val hardSetsByMuscle = sessions.asSequence()
             .filter { (it.session.finishedAt ?: it.session.startedAt) >= sevenDaysAgoMillis }
             .flatMap { it.sets }
             .filter {
@@ -511,20 +506,6 @@ class ProgressAndLibraryViewModel(
             repository.deleteBodyMetric(id)
         }
     }
-
-    val recommendedWaterMl: StateFlow<Int> = combine(
-        bodyStatsSummary.map { it.currentWeightKg }.distinctUntilChanged(),
-        profile.map { it.daysPerWeek }.distinctUntilChanged()
-    ) { weightKg, days ->
-        WaterCalculator.calculateDailyGoalMl(
-            weightKg = weightKg,
-            workoutDaysPerWeek = days
-        )
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        WaterCalculator.calculateDailyGoalMl(null)
-    )
 
     fun refreshTodayWaterDate() {
         val today = LocalDate.now()

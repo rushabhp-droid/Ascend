@@ -196,7 +196,7 @@ When importing a plan via **AI Routine Builder**, external LLMs are prompted to 
 ## Design System
 
 Visual tokens and component guidelines are documented in [DESIGN.md](DESIGN.md):
-- **Material You** wallpaper-derived color scheme by default on Android 12+ (`API 31+`), with a Material 3 Expressive tonal fallback (`#131318` canvas, `#1D1C23` / `#282730` containers, `#C1C1FF` primary, `#C6C4DD` secondary, `#81C784` readiness/success, `#FFB74D` warning, `#3D3B47` hairline borders; light fallback `#FBF8FF` / `#4A4D8D`)
+- **Material You** wallpaper-derived color scheme by default on Android 12+ (`API 31+`), with a Material 3 Expressive tonal fallback (`#131318` canvas, `#1D1C23` / `#282730` containers, `#C1C1FF` primary, `#C6C4DD` secondary, `#81C784` readiness/success, `#3D3B47` hairline borders; light fallback `#FBF8FF` / `#4A4D8D`)
 - Optional **AMOLED Background** toggle for dark mode (pure `#000000` canvas, `#0A0A0C` surface containers, `#272732` hairline borders) that preserves the active Material You accents
 - Revamped UI: Today Telemetry Strip and a single routine hero, compact active header with auto-collapsed exercises and a docked quick-adjust/rest bar, full-screen routine editor, 3-segment Progress with heatmap tooltips and session UNDO, and a tabbed Hydration sheet
 - Accessible `TermInfoButton` `(i)` glossary dialogs and tabular figures (`tnum`) across all timers, weights, reps, and analytics

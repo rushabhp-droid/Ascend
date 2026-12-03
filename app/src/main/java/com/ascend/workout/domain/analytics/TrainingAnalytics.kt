@@ -105,19 +105,17 @@ object TrainingAnalytics {
             }
         }
 
-        val sessionsByWeek = sessions.groupBy { sw ->
-            Instant.ofEpochMilli(sw.session.startedAt)
-                .atZone(zoneId)
-                .toLocalDate()
-                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val sessionsByWeek = mutableMapOf<LocalDate, Int>()
+        for ((date, daySessions) in byDate) {
+            val monday = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            sessionsByWeek[monday] = sessionsByWeek.getOrDefault(monday, 0) + daySessions.size
         }
-
-        val workoutsThisWeek = sessionsByWeek[currentWeekMonday]?.size ?: 0
+        val workoutsThisWeek = sessionsByWeek.getOrDefault(currentWeekMonday, 0)
         var streak = if (workoutsThisWeek >= safeGoal) 1 else 0
         var checkWeek = currentWeekMonday.minusWeeks(1)
         // Walk backwards across consecutive completed weeks meeting the target frequency
         while (true) {
-            val count = sessionsByWeek[checkWeek]?.size ?: 0
+            val count = sessionsByWeek.getOrDefault(checkWeek, 0)
             if (count >= safeGoal) {
                 streak++
                 checkWeek = checkWeek.minusWeeks(1)
@@ -143,7 +141,7 @@ object TrainingAnalytics {
         nowMillis: Long = System.currentTimeMillis()
     ): List<MuscleRecoveryStatus> {
         val sevenDaysAgo = nowMillis - (7L * 24L * 3600L * 1000L)
-        val recentEntries = sessions
+        val grouped = sessions
             .asSequence()
             .filter { (it.session.finishedAt ?: it.session.startedAt) >= sevenDaysAgo }
             .flatMap { sw ->
@@ -152,9 +150,7 @@ object TrainingAnalytics {
                     .filter { it.set.isCompleted && !it.set.isWarmup && it.set.setType != SetType.WARMUP }
                     .map { setWithEx -> (setWithEx.set.completedAt ?: sessionTime) to setWithEx.exercise.muscleGroup }
             }
-            .toList()
-
-        val grouped = recentEntries.groupBy { it.second }
+            .groupBy { it.second }
 
         return trackableMuscles.map { muscle ->
             val items = grouped[muscle].orEmpty()
@@ -201,7 +197,7 @@ object TrainingAnalytics {
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault()
     ): MesocycleStatus {
-        val blockSessions = sessions.filter { it.session.startedAt >= blockStartMillis }
+        val sessionsInBlock = sessions.count { it.session.startedAt >= blockStartMillis }
         val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
         val effectiveStartDate = Instant.ofEpochMilli(blockStartMillis.coerceAtMost(nowMillis))
             .atZone(zoneId)
@@ -210,22 +206,27 @@ object TrainingAnalytics {
             .coerceAtLeast(1)
 
         val twoWeeksAgo = nowMillis - (14L * 24L * 3600L * 1000L)
-        val recentSessions = sessions.filter { it.session.startedAt >= twoWeeksAgo }
-        val rpeValues = recentSessions.flatMap { sw ->
-            sw.sets
-                .filter { it.set.isCompleted && !it.set.isWarmup && it.set.setType != SetType.WARMUP }
-                .mapNotNull { it.set.rpe }
+        var totalRpe = 0.0
+        var totalRatedSets = 0
+        var highRpeSessionCount = 0
+        for (session in sessions) {
+            if (session.session.startedAt < twoWeeksAgo) continue
+            var sessionRpe = 0.0
+            var ratedSets = 0
+            for ((set) in session.sets) {
+                val rpe = set.rpe ?: continue
+                if (!set.isCompleted || set.isWarmup || set.setType == SetType.WARMUP) continue
+                sessionRpe += rpe
+                ratedSets++
+            }
+            totalRpe += sessionRpe
+            totalRatedSets += ratedSets
+            if (ratedSets > 0 && sessionRpe / ratedSets >= 9.0) highRpeSessionCount++
         }
-        val recentAvgRpe = if (rpeValues.isNotEmpty()) rpeValues.average().toFloat() else null
-        val highRpeSessionCount = recentSessions.count { sw ->
-            val sessionRpes = sw.sets
-                .filter { it.set.isCompleted && !it.set.isWarmup && it.set.setType != SetType.WARMUP }
-                .mapNotNull { it.set.rpe }
-            sessionRpes.isNotEmpty() && sessionRpes.average() >= 9.0
-        }
+        val recentAvgRpe = if (totalRatedSets > 0) (totalRpe / totalRatedSets).toFloat() else null
 
         val deloadSuggested = !deloadModeActive && (
-            (blockWeek >= 4 && blockSessions.size >= 4) ||
+            (blockWeek >= 4 && sessionsInBlock >= 4) ||
                 (recentAvgRpe != null && recentAvgRpe >= 9.0f && highRpeSessionCount >= 2)
             )
 
@@ -235,12 +236,12 @@ object TrainingAnalytics {
                 "Week $blockWeek · Avg RPE ${String.format(java.util.Locale.US, "%.1f", recentAvgRpe)} — Deload recommended"
             deloadSuggested ->
                 "Week $blockWeek of block · Recovery deload recommended"
-            else -> "Week $blockWeek · Accumulation (${blockSessions.size} sessions)"
+            else -> "Week $blockWeek · Accumulation (${sessionsInBlock} sessions)"
         }
 
         return MesocycleStatus(
             blockWeek = blockWeek,
-            sessionsInBlock = blockSessions.size,
+            sessionsInBlock = sessionsInBlock,
             recentAvgRpe = recentAvgRpe,
             highRpeSessionCount = highRpeSessionCount,
             deloadSuggested = deloadSuggested,

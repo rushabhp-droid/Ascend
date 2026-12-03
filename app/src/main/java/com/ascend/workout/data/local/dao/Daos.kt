@@ -29,9 +29,6 @@ interface ExerciseDao {
     @Query("SELECT * FROM exercises WHERE id = :id")
     suspend fun getById(id: Long): ExerciseEntity?
 
-    @Query("SELECT * FROM exercises WHERE LOWER(name) = LOWER(:name) LIMIT 1")
-    suspend fun findByExactName(name: String): ExerciseEntity?
-
     @Query("SELECT COUNT(*) FROM exercises")
     suspend fun count(): Int
 
@@ -122,16 +119,19 @@ interface WorkoutDao {
 
     @Query(
         """
-        SELECT ws.* FROM workout_sets ws
-        INNER JOIN workout_sessions s ON ws.sessionId = s.id
-        WHERE ws.exerciseId = :exerciseId
-          AND s.finishedAt IS NOT NULL
-          AND ws.isCompleted = 1
-          AND ws.isWarmup = 0
-        ORDER BY s.startedAt DESC, ws.setNumber ASC
+        SELECT * FROM workout_sets
+        WHERE exerciseId = :exerciseId AND isCompleted = 1 AND isWarmup = 0
+          AND sessionId = (
+              SELECT s.id FROM workout_sessions s
+              JOIN workout_sets ws ON ws.sessionId = s.id
+              WHERE ws.exerciseId = :exerciseId AND ws.isCompleted = 1 AND ws.isWarmup = 0
+                AND s.finishedAt IS NOT NULL AND s.id != :excludeSessionId
+              ORDER BY s.startedAt DESC, s.id DESC LIMIT 1
+          )
+        ORDER BY setNumber ASC
         """
     )
-    suspend fun getHistoricalWorkingSetsForExercise(exerciseId: Long): List<WorkoutSetEntity>
+    suspend fun getLastSessionSetsForExercise(exerciseId: Long, excludeSessionId: Long): List<WorkoutSetEntity>
 
     @Query(
         """
@@ -227,6 +227,9 @@ interface BodyMetricDao {
 
 @Dao
 interface WaterIntakeDao {
+    @Query("SELECT COALESCE(SUM(amountMl), 0) FROM water_intake_logs WHERE recordedAt >= :start AND recordedAt < :end")
+    fun observeTotal(start: Long, end: Long): Flow<Int>
+
     @Query(
         "SELECT * FROM water_intake_logs WHERE recordedAt >= :startInclusive AND recordedAt < :endExclusive ORDER BY recordedAt DESC"
     )

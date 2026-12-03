@@ -33,12 +33,6 @@ class AppLockManager(
         _isLocked.value = false
     }
 
-    fun lockNow() {
-        if (shouldRequireLock()) {
-            _isLocked.value = true
-        }
-    }
-
     fun onAppBackgrounded() {
         if (shouldRequireLock()) {
             _isLocked.value = true

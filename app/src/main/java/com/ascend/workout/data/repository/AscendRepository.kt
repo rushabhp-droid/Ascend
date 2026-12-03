@@ -19,10 +19,10 @@ import com.ascend.workout.domain.model.ExerciseTrackingType
 import com.ascend.workout.domain.model.MuscleGroup
 import com.ascend.workout.domain.model.RoutineSource
 import com.ascend.workout.domain.model.SetType
+import com.ascend.workout.domain.util.PrEvaluationResult
 import com.ascend.workout.domain.util.PrRecalculator
 import com.ascend.workout.domain.util.WarmupSetPlan
 import com.ascend.workout.domain.util.WaterCalculator
-import com.ascend.workout.domain.util.WorkoutMath
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -146,9 +146,6 @@ class AscendRepository(private val db: AscendDatabase) {
 
     suspend fun getCompletedSessionsOnce(): List<WorkoutSessionWithSets> =
         workoutDao.getCompletedSessionsOnce()
-
-    suspend fun getRoutineById(routineId: Long): RoutineWithExercises? =
-        routineDao.getRoutineWithExercises(routineId)
 
     suspend fun saveRoutine(
         routineId: Long?,
@@ -323,11 +320,7 @@ class AscendRepository(private val db: AscendDatabase) {
     suspend fun getLastSessionSetsForExercise(
         exerciseId: Long,
         excludeSessionId: Long = -1L
-    ): List<WorkoutSetEntity> {
-        val allPrev = workoutDao.getPreviousWorkingSetsForExercise(exerciseId, excludeSessionId)
-        val latestSessionId = allPrev.firstOrNull()?.sessionId ?: return emptyList()
-        return allPrev.filter { it.sessionId == latestSessionId }.sortedBy { it.setNumber }
-    }
+    ): List<WorkoutSetEntity> = workoutDao.getLastSessionSetsForExercise(exerciseId, excludeSessionId)
 
     suspend fun addExerciseToActiveSession(sessionId: Long, exerciseId: Long) = db.withTransaction {
         val nextOrder = workoutDao.getMaxExerciseOrder(sessionId) + 1
@@ -577,15 +570,9 @@ class AscendRepository(private val db: AscendDatabase) {
         val supersetGroup = existing.firstOrNull()?.supersetGroup
 
         // Remove existing uncompleted warmups so re-generating doesn't stack stale warmups
-        existing.filter { (it.isWarmup || it.setType == SetType.WARMUP) && !it.isCompleted }
-            .forEach { workoutDao.deleteSetById(it.id) }
-
-        val remaining = workoutDao.getSetsForSession(sessionId)
-            .filter { it.exerciseId == exerciseId && it.exerciseOrder == exerciseOrder }
-            .sortedBy { it.setNumber }
-
-        val completedWarmups = remaining.filter { it.isWarmup || it.setType == SetType.WARMUP }
-        val nonWarmups = remaining.filterNot { it.isWarmup || it.setType == SetType.WARMUP }
+        val (warmupSets, nonWarmups) = existing.partition { it.isWarmup || it.setType == SetType.WARMUP }
+        val (completedWarmups, pendingWarmups) = warmupSets.partition { it.isCompleted }
+        pendingWarmups.forEach { workoutDao.deleteSetById(it.id) }
 
         val baseSetNum = completedWarmups.size
         val warmupEntities = warmups.mapIndexed { idx, plan ->
@@ -654,7 +641,8 @@ class AscendRepository(private val db: AscendDatabase) {
         durationSeconds: Int? = set.durationSeconds,
         distanceMeters: Double? = set.distanceMeters
     ) = db.withTransaction {
-        val updated = set.copy(
+        val stored = workoutDao.getSetById(set.id) ?: return@withTransaction
+        val updated = stored.copy(
             weightKg = weightKg.coerceAtLeast(0.0),
             reps = reps.coerceAtLeast(0),
             rpe = rpe?.coerceIn(5.0f, 10.0f),
@@ -664,38 +652,32 @@ class AscendRepository(private val db: AscendDatabase) {
             distanceMeters = distanceMeters?.coerceAtLeast(0.0)
         )
         workoutDao.updateSet(updated)
-        if (updated.isCompleted || set.hasAnyPr) {
+        if (updated.isCompleted || stored.hasAnyPr) {
             recalculatePrFlagsForExerciseLocked(updated.exerciseId)
         }
     }
 
     suspend fun toggleSetCompleted(set: WorkoutSetEntity): Boolean = db.withTransaction {
         val nowCompleted = !set.isCompleted
-        val exercise = exerciseDao.getById(set.exerciseId)
-        val latestBodyWeightKg = bodyMetricDao.getLatestWeightKg()
-        val candidate = set.copy(
+        val stored = workoutDao.getSetById(set.id) ?: return@withTransaction false
+        val candidate = stored.copy(
             isCompleted = nowCompleted,
             completedAt = if (nowCompleted) System.currentTimeMillis() else null
         )
 
-        val prResult = if (nowCompleted && exercise != null) {
-            val historical = workoutDao.getPreviousWorkingSetsForExercise(
-                exerciseId = set.exerciseId,
-                excludeSessionId = set.sessionId
-            )
+        val exercise = if (nowCompleted && !stored.isWarmup && stored.setType != SetType.WARMUP) {
+            exerciseDao.getById(stored.exerciseId)
+        } else null
+        val prResult = if (exercise != null) {
             PrRecalculator.evaluateAgainstHistory(
                 candidate = candidate,
-                priorWorkingSets = historical,
+                priorWorkingSets = workoutDao.getPreviousWorkingSetsForExercise(stored.exerciseId, stored.sessionId),
                 equipment = exercise.equipment,
-                latestBodyWeightKg = latestBodyWeightKg,
+                latestBodyWeightKg = bodyMetricDao.getLatestWeightKg(),
                 trackingType = exercise.trackingType
             )
         } else {
-            com.ascend.workout.domain.util.PrEvaluationResult(
-                is1RmOrPeakPr = false,
-                isRepPr = false,
-                isVolumePr = false
-            )
+            PrEvaluationResult(false, false, false)
         }
 
         workoutDao.updateSet(
@@ -705,7 +687,7 @@ class AscendRepository(private val db: AscendDatabase) {
                 isVolumePr = prResult.isVolumePr
             )
         )
-        if (!nowCompleted && set.hasAnyPr) {
+        if (!nowCompleted && stored.hasAnyPr) {
             recalculatePrFlagsForExerciseLocked(set.exerciseId)
         }
         nowCompleted
@@ -799,6 +781,8 @@ class AscendRepository(private val db: AscendDatabase) {
     fun observeBodyMetrics(): Flow<List<BodyMetricEntity>> = bodyMetricDao.observeAll()
 
     suspend fun getBodyMetricsOnce(): List<BodyMetricEntity> = bodyMetricDao.getAllOnce()
+
+    fun observeWaterTotal(start: Long, end: Long): Flow<Int> = waterIntakeDao.observeTotal(start, end)
 
     fun observeWaterIntakeForRange(
         startInclusive: Long,

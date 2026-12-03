@@ -4,12 +4,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -101,7 +98,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.ascend.workout.data.local.entity.ExerciseEntity
 import com.ascend.workout.data.local.entity.RoutineWithExercises
-import com.ascend.workout.data.local.entity.WorkoutSessionWithSets
 import com.ascend.workout.data.local.entity.WorkoutSetEntity
 import com.ascend.workout.data.local.entity.WorkoutSetWithExercise
 import com.ascend.workout.domain.analytics.MesocycleStatus
@@ -146,7 +142,6 @@ fun WorkoutScreen(
     val activeWorkoutUi by viewModel.activeWorkoutUi.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val lastSummary by viewModel.lastSummary.collectAsStateWithLifecycle()
-    val canSyncRoutineChanges by viewModel.canSyncRoutineChanges.collectAsStateWithLifecycle()
 
     var showExercisePicker by remember { mutableStateOf(false) }
     var swapTarget by remember { mutableStateOf<Pair<Long, Int>?>(null) }
@@ -154,9 +149,6 @@ fun WorkoutScreen(
     var showFinishDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var finishNotes by remember { mutableStateOf("") }
-    var syncRoutineChanges by remember(showFinishDialog, canSyncRoutineChanges) {
-        mutableStateOf(canSyncRoutineChanges)
-    }
     var plateCalculatorLaunch by remember { mutableStateOf<PlateCalculatorLaunch?>(null) }
     var showIntervalTimerSheet by remember { mutableStateOf(false) }
 
@@ -198,6 +190,8 @@ fun WorkoutScreen(
     }
 
     if (showFinishDialog) {
+        val canSyncRoutineChanges by viewModel.canSyncRoutineChanges.collectAsStateWithLifecycle()
+        var syncRoutineChanges by remember(canSyncRoutineChanges) { mutableStateOf(canSyncRoutineChanges) }
         AlertDialog(
             onDismissRequest = { showFinishDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,

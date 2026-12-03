@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,7 +89,6 @@ data class HomeTelemetryUi(
     val workoutsThisWeek: Int = 0,
     val weeklyGoal: Int = 4,
     val todayWaterMl: Int = 0,
-    val waterGoalMl: Int = 2750,
     val unit: WeightUnit = WeightUnit.KG,
     val todayRoutineId: Long? = null,
     val weeklyVolumeKg: Double = 0.0,
@@ -176,9 +176,10 @@ class WorkoutViewModel(
 
     private val completedSessionsFlow = repository.observeCompletedSessions()
         .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val todayWaterTotalFlow = flow {
+    private val calendarDay = flow {
         while (true) {
             val zone = ZoneId.systemDefault()
             val day = LocalDate.now(zone)
@@ -186,22 +187,25 @@ class WorkoutViewModel(
             val tomorrow = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             delay((tomorrow - System.currentTimeMillis()).coerceAtLeast(1L))
         }
-    }
+    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val todayWaterTotalFlow = calendarDay
         .flatMapLatest { day ->
             val zone = ZoneId.systemDefault()
             val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
             val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            repository.observeWaterIntakeForRange(start, end).map { logs -> day to logs.sumOf { it.amountMl } }
+            repository.observeWaterTotal(start, end)
         }
         .distinctUntilChanged()
 
-    val homeTelemetry: StateFlow<HomeTelemetryUi> = combine(
+    private val trainingTelemetry = combine(
         completedSessionsFlow,
-        todayWaterTotalFlow,
+        calendarDay,
         routines,
-        settings.map { it.weightUnit to it.waterDailyGoalMl }.distinctUntilChanged(),
+        settings.map { it.weightUnit }.distinctUntilChanged(),
         preferences.profile.map { it.daysPerWeek }.distinctUntilChanged()
-    ) { sessions, (today, waterMl), routineList, (unit, waterGoalMl), weeklyGoal ->
+    ) { sessions, today, routineList, unit, weeklyGoal ->
         val zone = ZoneId.systemDefault()
         val consistency = TrainingAnalytics.computeConsistencySummary(
             sessions, weeklyGoal, today.atStartOfDay(zone).toInstant().toEpochMilli(), zone
@@ -214,7 +218,6 @@ class WorkoutViewModel(
                 it.set.isCompleted && !it.set.isWarmup && it.set.setType != SetType.WARMUP
             } else 0
         }
-        val dateFormat = DateTimeFormatter.ofPattern("MMM d")
         val todayRoutine = routineList.firstOrNull { RoutineSorter.scheduledWeekday(it) == today.dayOfWeek.value }
             ?: run {
                 val rotation = routineList.filter { RoutineSorter.scheduledWeekday(it) == null }
@@ -225,21 +228,22 @@ class WorkoutViewModel(
         HomeTelemetryUi(
             workoutsThisWeek = consistency.workoutsThisWeek,
             weeklyGoal = consistency.weeklyGoal,
-            todayWaterMl = waterMl,
-            waterGoalMl = waterGoalMl,
             unit = unit,
             todayRoutineId = todayRoutine?.routine?.id,
             weeklyWorkingSets = workingSets,
             weeklyStreakCount = consistency.weeklyStreakCount,
             weeklyVolumeKg = weeks.last().filter { it.date <= today }.sumOf { it.totalVolumeKg },
             recentWeeklyVolumePoints = weeks.map { week ->
-                ChartPoint(week.first().date.format(dateFormat), WorkoutMath.toDisplayWeight(
+                ChartPoint(week.first().date.format(weekLabelFormat), WorkoutMath.toDisplayWeight(
                     week.filter { it.date <= today }.sumOf { it.totalVolumeKg }, unit
                 ))
             }
         )
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeTelemetryUi())
+
+    val homeTelemetry = combine(trainingTelemetry, todayWaterTotalFlow) { training, waterMl ->
+        training.copy(todayWaterMl = waterMl)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeTelemetryUi())
 
     val muscleReadiness: StateFlow<List<MuscleRecoveryStatus>> = completedSessionsFlow
         .map { TrainingAnalytics.computeMuscleReadiness(it) }
@@ -553,47 +557,16 @@ class WorkoutViewModel(
         debounceJobs[set.id]?.cancel()
         debounceJobs[set.id] = viewModelScope.launch {
             delay(180L)
-            pendingUpdates.remove(set.id)?.let { item ->
-                repository.updateSetValues(
-                    set = item.set,
-                    weightKg = item.weightKg,
-                    reps = item.reps,
-                    rpe = item.rpe,
-                    setType = item.setType,
-                    durationSeconds = item.durationSeconds,
-                    distanceMeters = item.distanceMeters
-                )
-            }
             debounceJobs.remove(set.id)
+            persistPendingSetUpdate(set.id)
         }
     }
 
     fun toggleSetCompleted(set: WorkoutSetEntity, exercise: ExerciseEntity) {
         viewModelScope.launch {
             debounceJobs.remove(set.id)?.cancel()
-            val targetSet = pendingUpdates.remove(set.id)?.let { item ->
-                val updated = item.set.copy(
-                    weightKg = item.weightKg.coerceAtLeast(0.0),
-                    reps = item.reps.coerceAtLeast(0),
-                    rpe = item.rpe?.coerceIn(5.0f, 10.0f),
-                    isWarmup = item.setType == SetType.WARMUP,
-                    setType = item.setType,
-                    durationSeconds = item.durationSeconds?.coerceAtLeast(0),
-                    distanceMeters = item.distanceMeters?.coerceAtLeast(0.0)
-                )
-                repository.updateSetValues(
-                    set = item.set,
-                    weightKg = item.weightKg,
-                    reps = item.reps,
-                    rpe = item.rpe,
-                    setType = item.setType,
-                    durationSeconds = item.durationSeconds,
-                    distanceMeters = item.distanceMeters
-                )
-                updated
-            } ?: set
-
-            val completedNow = repository.toggleSetCompleted(targetSet)
+            persistPendingSetUpdate(set.id)
+            val completedNow = repository.toggleSetCompleted(set)
             if (completedNow) {
                 val restSec = exercise.defaultRestSeconds.takeIf { it > 0 }
                     ?: settings.value.defaultRestSeconds
@@ -684,18 +657,21 @@ class WorkoutViewModel(
         val keys = pendingUpdates.keys.toList()
         keys.forEach { key ->
             debounceJobs.remove(key)?.cancel()
-            pendingUpdates.remove(key)?.let { item ->
-                repository.updateSetValues(
-                    set = item.set,
-                    weightKg = item.weightKg,
-                    reps = item.reps,
-                    rpe = item.rpe,
-                    setType = item.setType,
-                    durationSeconds = item.durationSeconds,
-                    distanceMeters = item.distanceMeters
-                )
-            }
+            persistPendingSetUpdate(key)
         }
+    }
+
+    private suspend fun persistPendingSetUpdate(setId: Long) {
+        val item = pendingUpdates.remove(setId) ?: return
+        repository.updateSetValues(
+            set = item.set,
+            weightKg = item.weightKg,
+            reps = item.reps,
+            rpe = item.rpe,
+            setType = item.setType,
+            durationSeconds = item.durationSeconds,
+            distanceMeters = item.distanceMeters
+        )
     }
 
     fun dismissSummary() {
@@ -759,6 +735,8 @@ class WorkoutViewModel(
     fun skipRestTimer() = timerManager.skip()
 
     companion object {
+        private val weekLabelFormat = DateTimeFormatter.ofPattern("MMM d")
+
         fun factory(appContext: Context, container: AppContainer): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

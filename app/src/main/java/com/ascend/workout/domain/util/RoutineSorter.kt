@@ -25,20 +25,22 @@ object RoutineSorter {
     )
 
     fun sortByDay(routines: List<RoutineWithExercises>): List<RoutineWithExercises> {
-        return routines.sortedWith(
-            compareBy<RoutineWithExercises>(
-                { sortKey(it).first },
-                { sortKey(it).second },
-                { it.routine.createdAt },
-                { it.routine.id }
+        if (routines.size < 2) return routines
+        return routines.map { it to sortKey(it) }.sortedWith(
+            compareBy(
+                { it.second.first },
+                { it.second.second },
+                { it.first.routine.createdAt },
+                { it.first.routine.id }
             )
-        )
+        ).map { it.first }
     }
 
     fun scheduledWeekday(routine: RoutineWithExercises): Int? =
-        weekdayPatterns.firstOrNull { (regex, _) ->
-            regex.containsMatchIn("${routine.routine.name} ${routine.routine.splitTag}")
-        }?.second
+        scheduledWeekday("${routine.routine.name} ${routine.routine.splitTag}")
+
+    private fun scheduledWeekday(text: String): Int? =
+        weekdayPatterns.firstOrNull { (regex, _) -> regex.containsMatchIn(text) }?.second
 
     internal fun sortKey(rw: RoutineWithExercises): Pair<Int, Int> {
         val text = "${rw.routine.name} ${rw.routine.splitTag}"
@@ -51,7 +53,7 @@ object RoutineSorter {
             }
         }
 
-        scheduledWeekday(rw)?.let { idx ->
+        scheduledWeekday(text)?.let { idx ->
             return 1 to idx
         }
 

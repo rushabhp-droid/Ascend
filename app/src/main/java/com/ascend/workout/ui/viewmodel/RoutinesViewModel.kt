@@ -30,6 +30,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -56,21 +60,18 @@ class RoutinesViewModel(
     )
     val aiConfig: StateFlow<AiPromptConfig> = _aiConfig.asStateFlow()
 
-    private val completedSessions = repository.observeCompletedSessions()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val weightUnit = preferences.settings.map { it.weightUnit }.distinctUntilChanged()
 
-    val generatedPrompt: StateFlow<String> = combine(
-        _aiConfig,
-        exercises,
-        completedSessions,
-        preferences.settings
-    ) { config, exList, sessions, appSettings ->
-        val enrichedConfig = if (config.includeHistorySummary) {
-            config.copy(historySummary = buildFourWeekHistorySummary(sessions, appSettings.weightUnit))
-        } else {
-            config.copy(historySummary = "")
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val historySummary = aiConfig.map { it.includeHistorySummary }.distinctUntilChanged()
+        .flatMapLatest { include ->
+            if (include) combine(repository.observeCompletedSessions(), weightUnit, ::buildFourWeekHistorySummary)
+            else flowOf("")
         }
-        AiRoutineCodec.buildPrompt(enrichedConfig, exList)
+        .flowOn(Dispatchers.Default)
+
+    val generatedPrompt: StateFlow<String> = combine(aiConfig, exercises, historySummary) { config, exList, history ->
+        AiRoutineCodec.buildPrompt(config.copy(historySummary = if (config.includeHistorySummary) history else ""), exList)
     }.flowOn(Dispatchers.Default)
         .stateIn(
             viewModelScope,
@@ -84,14 +85,9 @@ class RoutinesViewModel(
     private val _parseResult = MutableStateFlow<AiParseResult?>(null)
     val parseResult: StateFlow<AiParseResult?> = _parseResult.asStateFlow()
 
-    private val _importFeedback = MutableStateFlow<String?>(null)
-    val importFeedback: StateFlow<String?> = _importFeedback.asStateFlow()
-
     init {
         viewModelScope.launch {
-            combine(preferences.profile, preferences.settings) { profile, settings ->
-                buildConfigFromProfile(profile, settings.weightUnit)
-            }.collect { synced ->
+            combine(preferences.profile, weightUnit, ::buildConfigFromProfile).collect { synced ->
                 _aiConfig.update { current ->
                     synced.copy(
                         sessionMinutes = current.sessionMinutes,
@@ -235,7 +231,6 @@ class RoutinesViewModel(
 
     fun updateRawJsonInput(raw: String) {
         _rawJsonInput.value = raw
-        _importFeedback.value = null
     }
 
     fun parseJsonInput(rawOverride: String? = null) {
@@ -283,18 +278,12 @@ class RoutinesViewModel(
             val validDrafts: List<ParsedRoutineDraft> = success.routines
                 .filter { it.name.isNotBlank() && it.exercises.isNotEmpty() }
             if (validDrafts.isEmpty()) return@launch
-            val created = repository.importAiRoutines(validDrafts)
+            repository.importAiRoutines(validDrafts)
             AscendWorkoutWidget.refresh(appContext)
-            _importFeedback.value = "Imported ${created.size} routine(s) to your plan!"
             _rawJsonInput.value = ""
             _parseResult.value = null
             onSaved()
         }
-    }
-
-    fun clearAiState() {
-        _parseResult.value = null
-        _importFeedback.value = null
     }
 
     companion object {

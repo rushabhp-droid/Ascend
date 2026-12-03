@@ -112,7 +112,7 @@ fun SettingsSheetContent(
         viewModel.refreshHealthConnectState()
     }
 
-    val appLockManager = remember { viewModel.getAppLockManager() }
+    val appLockManager = remember(viewModel) { viewModel.getAppLockManager() }
     val biometricCapability by produceState(initialValue = BiometricCapability.UNAVAILABLE, context, appLockManager) {
         value = withContext(Dispatchers.IO) { appLockManager.getBiometricCapability(context) }
     }
@@ -315,11 +315,11 @@ fun SettingsSheetContent(
                     Text("AMOLED Background")
                     TermInfoButton(
                         term = "AMOLED Background",
-                        explanation = "Switches dark mode surfaces to pure black (#000000) to reduce OLED pixel power draw while preserving your Material You accent colors."
+                        explanation = "Switches dark mode surfaces to pure black to reduce OLED pixel power draw while preserving your Material You accent colors."
                     )
                 }
                 Text(
-                    text = "Use pure black (#000000) canvas in dark mode",
+                    text = "Use pure black canvas in dark mode",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
