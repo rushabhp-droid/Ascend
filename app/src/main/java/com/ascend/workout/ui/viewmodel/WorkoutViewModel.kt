@@ -8,10 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.ascend.workout.data.local.entity.ExerciseEntity
 import com.ascend.workout.data.local.entity.RoutineWithExercises
-import com.ascend.workout.data.local.entity.WorkoutSessionEntity
 import com.ascend.workout.data.local.entity.WorkoutSessionWithSets
 import com.ascend.workout.data.local.entity.WorkoutSetEntity
-import com.ascend.workout.data.local.entity.WorkoutSetWithExercise
 import com.ascend.workout.data.preferences.AppSettings
 import com.ascend.workout.data.preferences.UserPreferences
 import com.ascend.workout.data.repository.AscendRepository
@@ -22,9 +20,7 @@ import com.ascend.workout.domain.analytics.TrainingAnalytics
 import com.ascend.workout.domain.model.ExerciseTrackingType
 import com.ascend.workout.domain.model.SetType
 import com.ascend.workout.domain.model.TimerMode
-import com.ascend.workout.domain.overload.OverloadAdvisor
 import com.ascend.workout.domain.overload.OverloadSuggestion
-import com.ascend.workout.domain.model.WeightUnit
 import com.ascend.workout.domain.util.RoutineSorter
 import com.ascend.workout.domain.util.WarmupGenerator
 import com.ascend.workout.domain.util.WarmupSetPlan
@@ -33,7 +29,6 @@ import com.ascend.workout.health.HealthConnectSyncManager
 import com.ascend.workout.tile.AscendQuickTileService
 import com.ascend.workout.timer.RestTimerState
 import com.ascend.workout.timer.WorkoutTimerManager
-import com.ascend.workout.ui.components.ChartPoint
 import com.ascend.workout.widget.AscendWorkoutWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,47 +50,9 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
-
-data class ExerciseGroupUi(
-    val order: Int,
-    val firstSetId: Long,
-    val exercise: ExerciseEntity,
-    val sets: List<WorkoutSetWithExercise>,
-    val activeWeightKg: Double
-)
-
-data class ActiveWorkoutUiState(
-    val session: WorkoutSessionEntity,
-    val totalSetCount: Int,
-    val completedCount: Int,
-    val liveVolumeKg: Double,
-    val groups: List<ExerciseGroupUi>
-)
-
-data class FinishedWorkoutSummary(
-    val name: String,
-    val durationSeconds: Long,
-    val totalVolumeKg: Double,
-    val completedSets: Int,
-    val prCount: Int
-)
-
-data class HomeTelemetryUi(
-    val workoutsThisWeek: Int = 0,
-    val weeklyGoal: Int = 4,
-    val todayWaterMl: Int = 0,
-    val unit: WeightUnit = WeightUnit.KG,
-    val todayRoutineId: Long? = null,
-    val weeklyVolumeKg: Double = 0.0,
-    val weeklyWorkingSets: Int = 0,
-    val weeklyStreakCount: Int = 0,
-    val recentWeeklyVolumePoints: List<ChartPoint> = emptyList()
-)
 
 private data class PendingSetUpdate(
     val set: WorkoutSetEntity,
@@ -120,45 +77,7 @@ class WorkoutViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val activeWorkoutUi: StateFlow<ActiveWorkoutUiState?> = activeSession
-        .map { session ->
-            val current = session ?: return@map null
-            var completedCount = 0
-            var liveVolumeKg = 0.0
-            current.sets.forEach { item ->
-                if (item.set.isCompleted) {
-                    completedCount++
-                    if (!item.set.isWarmup) {
-                        liveVolumeKg += item.set.weightKg * item.set.reps
-                    }
-                }
-            }
-            val groups = current.sets
-                .groupBy { it.set.exerciseOrder to it.exercise }
-                .entries
-                .sortedBy { it.key.first }
-                .map { (key, setList) ->
-                    val sortedSets = setList.sortedBy { it.set.setNumber }
-                    val activeWeightKg = sortedSets
-                        .firstOrNull { !it.set.isWarmup && it.set.setType != SetType.WARMUP && it.set.weightKg > 0.0 }
-                        ?.set?.weightKg
-                        ?: sortedSets.maxOfOrNull { it.set.weightKg }
-                        ?: 0.0
-                    ExerciseGroupUi(
-                        order = key.first,
-                        firstSetId = sortedSets.first().set.id,
-                        exercise = key.second,
-                        sets = sortedSets,
-                        activeWeightKg = activeWeightKg
-                    )
-                }
-            ActiveWorkoutUiState(
-                session = current.session,
-                totalSetCount = current.sets.size,
-                completedCount = completedCount,
-                liveVolumeKg = liveVolumeKg,
-                groups = groups
-            )
-        }
+        .map { WorkoutTelemetryCalculators.buildActiveWorkoutUiState(it) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
@@ -206,38 +125,12 @@ class WorkoutViewModel(
         settings.map { it.weightUnit }.distinctUntilChanged(),
         preferences.profile.map { it.daysPerWeek }.distinctUntilChanged()
     ) { sessions, today, routineList, unit, weeklyGoal ->
-        val zone = ZoneId.systemDefault()
-        val consistency = TrainingAnalytics.computeConsistencySummary(
-            sessions, weeklyGoal, today.atStartOfDay(zone).toInstant().toEpochMilli(), zone
-        )
-        val weeks = consistency.heatmapWeeks.takeLast(8)
-        val monday = weeks.last().first().date
-        val workingSets = sessions.sumOf { session ->
-            val date = Instant.ofEpochMilli(session.session.startedAt).atZone(zone).toLocalDate()
-            if (date in monday..today) session.sets.count {
-                it.set.isCompleted && !it.set.isWarmup && it.set.setType != SetType.WARMUP
-            } else 0
-        }
-        val todayRoutine = routineList.firstOrNull { RoutineSorter.scheduledWeekday(it) == today.dayOfWeek.value }
-            ?: run {
-                val rotation = routineList.filter { RoutineSorter.scheduledWeekday(it) == null }
-                val lastId = sessions.firstOrNull { it.session.routineId != null }?.session?.routineId
-                val previous = rotation.indexOfFirst { it.routine.id == lastId }
-                if (rotation.isEmpty()) null else rotation[(previous + 1) % rotation.size]
-            }
-        HomeTelemetryUi(
-            workoutsThisWeek = consistency.workoutsThisWeek,
-            weeklyGoal = consistency.weeklyGoal,
+        WorkoutTelemetryCalculators.buildHomeTrainingTelemetry(
+            sessions = sessions,
+            today = today,
+            routineList = routineList,
             unit = unit,
-            todayRoutineId = todayRoutine?.routine?.id,
-            weeklyWorkingSets = workingSets,
-            weeklyStreakCount = consistency.weeklyStreakCount,
-            weeklyVolumeKg = weeks.last().filter { it.date <= today }.sumOf { it.totalVolumeKg },
-            recentWeeklyVolumePoints = weeks.map { week ->
-                ChartPoint(week.first().date.format(weekLabelFormat), WorkoutMath.toDisplayWeight(
-                    week.filter { it.date <= today }.sumOf { it.totalVolumeKg }, unit
-                ))
-            }
+            weeklyGoal = weeklyGoal
         )
     }.flowOn(Dispatchers.Default)
 
@@ -263,29 +156,7 @@ class WorkoutViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MesocycleStatus())
 
     val canSyncRoutineChanges: StateFlow<Boolean> = combine(activeSession, routines) { session, routineList ->
-        val s = session ?: return@combine false
-        val rid = s.session.routineId ?: return@combine false
-        val template = routineList.firstOrNull { it.routine.id == rid } ?: return@combine false
-        val sessionStructure = s.sets
-            .groupBy { it.set.exerciseOrder }
-            .entries
-            .sortedBy { it.key }
-            .map { (_, items) ->
-                val exId = items.first().exercise.id
-                val workingCount = items.count { !it.set.isWarmup && it.set.setType != SetType.WARMUP }.coerceAtLeast(1)
-                val ss = items.firstOrNull()?.set?.supersetGroup
-                Triple(exId, workingCount, ss)
-            }
-        val templateStructure = template.exercises
-            .sortedBy { it.routineExercise.orderIndex }
-            .map {
-                Triple(
-                    it.exercise.id,
-                    it.routineExercise.targetSets.coerceAtLeast(1),
-                    it.routineExercise.supersetGroup
-                )
-            }
-        sessionStructure != templateStructure
+        WorkoutTelemetryCalculators.hasUnsyncedRoutineStructure(session, routineList)
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -307,32 +178,14 @@ class WorkoutViewModel(
         settings.map { it.weightUnit to it.deloadModeEnabled }.distinctUntilChanged()
     ) { targetSession, hints, routineList, (unit, deloadActive) ->
         val (routineId, seenExercises) = targetSession ?: return@combine emptyMap()
-        val matchedRoutine = routineId?.let { rid ->
-            routineList.firstOrNull { it.routine.id == rid }
-        }
-        val targetsByExercise = matchedRoutine?.exercises
-            ?.associateBy({ it.exercise.id }, { it.routineExercise })
-            .orEmpty()
-
-        buildMap {
-            seenExercises.forEach { exercise ->
-                val prev = hints[exercise.id].orEmpty()
-                if (prev.isNotEmpty()) {
-                    val target = targetsByExercise[exercise.id]
-                    val suggestion = OverloadAdvisor.suggest(
-                        exercise = exercise,
-                        previousWorkingSets = prev,
-                        targetRepMin = target?.targetRepMin ?: 8,
-                        targetRepMax = target?.targetRepMax ?: 12,
-                        unit = unit,
-                        deloadMode = deloadActive
-                    )
-                    if (suggestion != null) {
-                        put(exercise.id, suggestion)
-                    }
-                }
-            }
-        }
+        WorkoutTelemetryCalculators.buildOverloadSuggestions(
+            routineId = routineId,
+            seenExercises = seenExercises,
+            hints = hints,
+            routineList = routineList,
+            unit = unit,
+            deloadActive = deloadActive
+        )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
@@ -735,8 +588,6 @@ class WorkoutViewModel(
     fun skipRestTimer() = timerManager.skip()
 
     companion object {
-        private val weekLabelFormat = DateTimeFormatter.ofPattern("MMM d")
-
         fun factory(appContext: Context, container: AppContainer): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
