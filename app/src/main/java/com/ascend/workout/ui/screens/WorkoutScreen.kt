@@ -710,13 +710,22 @@ private fun IdleWorkoutDashboard(
             } else {
                 AscendCard {
                     Text(
-                        if (routines.isEmpty()) "Create a template in Routines or use AI Routine Builder."
+                        text = if (routines.isEmpty()) "Create a template in Routines or use AI Routine Builder."
                         else "No routine scheduled for today.",
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    FilledTonalButton(onClick = onStartEmpty) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
-                        Text("Start Empty Workout")
+                    Spacer(Modifier.height(10.dp))
+                    FilledTonalButton(
+                        onClick = onStartEmpty,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Start Empty Workout", fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -774,7 +783,12 @@ private fun IdleWorkoutDashboard(
                     }
                 }
                 if (trainedMuscles.isEmpty()) {
-                    Text("Complete a workout to see muscle readiness.", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Complete a workout to see muscle readiness.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 trainedMuscles.forEach { status ->
                     Spacer(Modifier.height(8.dp))
@@ -785,6 +799,7 @@ private fun IdleWorkoutDashboard(
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
                         )
                     }
+                    Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(
                         progress = { status.readinessPercent / 100f },
                         modifier = Modifier.fillMaxWidth()
@@ -1265,6 +1280,7 @@ private fun ActiveWorkoutView(
                     )
                 } else {
                     val activeWeightKg = group.activeWeightKg
+                    val cardFocusedSetId = focusedSetId?.takeIf { id -> group.sets.any { it.set.id == id } }
                     ExerciseLogCard(
                         exercise = group.exercise,
                         sets = group.sets,
@@ -1274,7 +1290,7 @@ private fun ActiveWorkoutView(
                         canMoveUp = groupIndex > 0,
                         canMoveDown = groupIndex in 0 until grouped.lastIndex,
                         canCollapse = allDone,
-                        focusedSetId = focusedSetId,
+                        focusedSetId = cardFocusedSetId,
                         unit = unit,
                         onCollapse = {
                             expandedCompletedIds = expandedCompletedIds - group.firstSetId
@@ -1441,7 +1457,9 @@ private fun CollapsedCompletedExerciseCard(
     }
 
     AscendCard(
-        modifier = Modifier.clickable(onClick = onExpand),
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onExpand),
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(

@@ -2,7 +2,7 @@
 
 **Ascend** (`com.ascend.workout`) is a 100% offline-first Native Android gym workout tracker built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, and **Kotlinx Serialization**. Designed around a dark-first Material You interface with an optional AMOLED Background, it pairs zero-friction set logging with an **AI Prompt → JSON Routine Importer** so you can generate custom splits with any external LLM without accounts, subscriptions, or network permissions.
 
-Ascend 1.4.0 adds daily water logging, a hydration goal calculator, and optional reminders. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.4.0](https://github.com/rushabhp-droid/Ascend/releases/download/v1.4.0/Ascend-1.4.0.apk) · [Changelog](CHANGELOG.md)
+Ascend 1.5.0 refreshes the Material You UI and focuses the workout home on today's routine and training metrics. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.0](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.0/Ascend-1.5.0.apk) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -57,7 +57,7 @@ Captured on an Android 17 emulator using the starter routines. Tap an image to v
 ### Revamped UI & navigation
 
 - Bottom navigation keeps **Workout**, **Routines**, **Exercises**, and **Progress** one tap away. Routine editing opens in a dedicated full-screen editor with a 2×2 control grid and non-overflowing `CompactIntegerField` inputs.
-- Workout home opens with a **Today Telemetry Strip** (weekly workouts and goal progress, today's hydration with quick-log, and mesocycle block status) above a single **TODAY** routine. Below it, Muscle Readiness shows recent recovery and Weekly Momentum tracks your streak, working sets, and eight weeks of training volume. Browse all templates in **Routines**.
+- Workout home opens with a **Today Telemetry Strip** (weekly workouts and goal progress, today's hydration total with quick-log, and mesocycle block status) above a single **TODAY** routine with **Start Workout** and **Start Empty Workout**. Below it, Muscle Readiness shows recent recovery and Weekly Momentum tracks your streak, working sets, and eight weeks of training volume. Browse all templates in **Routines**.
 - During a workout, a compact two-line header, auto-collapsed completed exercises, a bottom-docked thumb quick-adjust bar (±weight/±reps or ±5s/±1min, complete/undo), and a separate docked `RestTimerBanner` keep logging controls reachable without covering set rows.
 - Progress uses a 3-segment **Analytics | History | Body Log** switcher. The consistency heatmap adds month headers, an intensity legend, and tap-to-inspect day tooltips; deleting a completed session is non-destructive and surfaced through an **UNDO** snackbar.
 - Hydration uses a tabbed sheet: **Log & Today** for quick/manual logging, and **Goal & Reminders** for the daily goal and reminder schedule.
@@ -72,7 +72,7 @@ Captured on an Android 17 emulator using the starter routines. Tap an image to v
 
 ### Hydration tracking
 
-- In **Progress → Body Log**, tap a cup to add water to today’s total. Open the tabbed **Water Calculator & Reminder Settings** sheet—**Log & Today** for quick/manual logging and entry deletion, **Goal & Reminders** for the calculator and reminder schedule. The water-drop icon on the Workout screen opens the same sheet.
+- In **Progress → Body Log**, tap a cup to add water to today’s total. Open the tabbed **Water Calculator & Reminder Settings** sheet—**Log & Today** for quick/manual logging and entry deletion, **Goal & Reminders** for the calculator and reminder schedule. The Workout telemetry hydration card and water-drop icon open the same sheet.
 - Enter your bodyweight, choose a session duration for training days, and adjust for warm conditions. Tap **Apply Goal** to save the estimate, or enter your own daily goal. The app displays liters and milliliters or US fluid ounces according to your unit preference.
 - Enable **Hydration Reminders** to choose an interval and daytime window. With App Lock off, a reminder can log one cup directly. With App Lock on, reminders show a generic message.
 - Water entries are stored on-device in milliliters and travel with your JSON backups.
@@ -198,7 +198,7 @@ When importing a plan via **AI Routine Builder**, external LLMs are prompted to 
 Visual tokens and component guidelines are documented in [DESIGN.md](DESIGN.md):
 - **Material You** wallpaper-derived color scheme by default on Android 12+ (`API 31+`), with a Material 3 Expressive tonal fallback (`#131318` canvas, `#1D1C23` / `#282730` containers, `#C1C1FF` primary, `#C6C4DD` secondary, `#81C784` readiness/success, `#3D3B47` hairline borders; light fallback `#FBF8FF` / `#4A4D8D`)
 - Optional **AMOLED Background** toggle for dark mode (pure `#000000` canvas, `#0A0A0C` surface containers, `#272732` hairline borders) that preserves the active Material You accents
-- Revamped UI: Today Telemetry Strip and a single routine hero, compact active header with auto-collapsed exercises and a docked quick-adjust/rest bar, full-screen routine editor, 3-segment Progress with heatmap tooltips and session UNDO, and a tabbed Hydration sheet
+- Revamped UI: Today Telemetry Strip with a single TODAY routine, readiness and weekly momentum cards, compact active header with auto-collapsed exercises and a docked quick-adjust/rest bar, full-screen routine editor, 3-segment Progress with heatmap tooltips and session UNDO, and a tabbed Hydration sheet
 - Accessible `TermInfoButton` `(i)` glossary dialogs and tabular figures (`tnum`) across all timers, weights, reps, and analytics
 
 ---
@@ -229,7 +229,7 @@ Unit tests live under `app/src/test/java/com/ascend/workout/` (`WorkoutMathTest`
 ./gradlew testDebugUnitTest lintDebug
 ```
 
-For 1.4.0, all 46 JVM tests passed. Android lint reported 0 errors and 1 warning about a newer Compose BOM. Instrumented migration tests were not rerun for this release.
+For 1.5.0, all 47 JVM tests passed. The most recent lint run reported 0 errors and 1 warning about a newer Compose BOM. Instrumented migration tests were not rerun for this release.
 
 ---
 

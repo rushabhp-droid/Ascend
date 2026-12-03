@@ -5,7 +5,7 @@ Ascend is a dark-first, distraction-free Material 3 interface for gym logging. T
 
 When dynamic color is unavailable (older Android versions) or turned off, Ascend falls back to a Material 3 Expressive tonal palette: warm near-black `#131318` canvas, layered `#1D1C23` / `#282730` surface containers, soft lavender `#C1C1FF` primary actions, muted `#C6C4DD` secondary roles, and green `#81C784` for tertiary/readiness cues. A matching light fallback uses a `#FBF8FF` canvas with `#4A4D8D` primary. Accents are calm, never neon, and elevation comes from subtle tonal steps and hairline borders rather than heavy shadows.
 
-An opt-in **AMOLED Background** toggle in Settings (`amoledBackgroundEnabled`, off by default) switches dark-mode surfaces to pure black while preserving the active Material You accent colors. The [README gallery](README.md#screenshots) shows the app with starter data.
+An opt-in **AMOLED Background** dark overlay in Settings (`amoledBackgroundEnabled`, off by default) switches dark-mode surfaces to pure black while preserving the active Material You accent colors. The [README gallery](README.md#screenshots) shows the app with starter data.
 
 ## 2. Color Palette & Roles
 
@@ -45,8 +45,8 @@ Use `16dp` outer screen margins and a `14dp` vertical card rhythm. Prefer stable
 
 ## 6. Revamped Screens
 
-### Workout home
-The idle dashboard opens with a **Today Telemetry Strip**: weekly workouts against the profile goal with a progress bar, today's hydration with a one-tap quick-log chip, and the current mesocycle block/deload status. All three cards are 116 dp tall. The **TODAY** card previews one routine and offers **Start Workout** and **Start Empty Workout**. Templates labeled with today's weekday take priority. Undated templates follow the existing rotation. **Today's Readiness & Metrics** shows up to three recently trained muscle groups, deload controls, weekly streak, working sets and an eight-week volume chart. A compact **AI Routine Builder** row closes the dashboard. The Routines tab holds the full template list.
+### Focused workout home
+The idle dashboard opens with a **Today Telemetry Strip**: weekly workouts against the profile goal with a progress bar, today's logged hydration in cup units with a one-tap quick-log chip that opens the tabbed hydration sheet, and the current mesocycle block/deload status. All three cards are 116 dp tall. A single **TODAY** card previews one routine (split tag, exercise count, and first movements) with full-width **Start Workout** and **Start Empty Workout** actions. Templates labeled with today's weekday take priority; undated templates follow the existing rotation. **Today's Readiness & Metrics** shows up to three recently trained muscle groups with readiness bars, deload controls, weekly streak, working sets, and an eight-week volume chart. A compact **AI Routine Builder** row closes the dashboard. The Routines tab holds the full template list.
 
 During a session, a compact two-line header keeps the interval timer, rest timer, and Finish action within reach while maximizing set-row space. Exercise cards are tracking-type aware: `WEIGHT_REPS` shows `KG`/`LBS` × `REPS` with RPE plus plate, warm-up, and drop-set tools; `TIMED` shows optional load plus `SEC` with a hold timer; `CARDIO` shows `KM`/`MI` plus `MIN`. Completed exercises auto-collapse unless expanded. A bottom-docked thumb bar nudges the focused or next pending set by ±weight / ±rep (or ±5s / ±1min for timed sets) and offers complete/undo; the docked `RestTimerBanner` shows the elapsed-realtime countdown separately so both stay reachable without covering the set rows.
 
@@ -59,7 +59,7 @@ Routine templates are managed from the Routines tab, with template creation/edit
 Progress uses a 3-segment **Analytics | History | Body Log** switcher. Analytics keeps the 12-week consistency heatmap, weekly-goal progress bar, mesocycle switch, and readiness bars, now with month headers, an intensity legend, and a tap tooltip that reports the selected day's volume. History inspects timed holds and cardio distance/time; deleting a completed session is non-destructive and surfaced through an **UNDO** snackbar. Body Log continues to host weight, body-fat, circumference, and hydration tracking.
 
 ### Hydration and help
-The water calculator and reminder sheet is tabbed: **Log & Today** for quick/manual logging and today's entries, **Goal & Reminders** for the daily goal, reminder interval, and daytime window. The Workout water-drop icon and Progress → Body Log open the same sheet; deleted entries expose undo hooks. Accessible `TermInfoButton` dialogs explain advanced fitness and app terms throughout these screens.
+The water calculator and reminder sheet is tabbed: **Log & Today** for quick/manual logging and today's entries, **Goal & Reminders** for the daily goal, reminder interval, and daytime window. The Workout telemetry hydration card, the water-drop icon, and Progress → Body Log open the same sheet; deleted entries expose undo hooks. Accessible `TermInfoButton` dialogs explain advanced fitness and app terms throughout these screens.
 
 ## 7. Widget and shortcut surfaces
 The Glance widget keeps a compact `Log Set ✓` / `Open` button pair for active sessions and follows the active Material You theme; its pre-render placeholder uses the resource-backed, localizable `Tap to train` hint from `@string/widget_placeholder_subtitle`. With App Lock on, widget and tile details are hidden and the AMOLED/theme choice never affects lock behavior.

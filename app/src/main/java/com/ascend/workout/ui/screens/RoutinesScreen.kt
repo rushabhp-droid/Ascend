@@ -265,7 +265,6 @@ fun RoutineEditorScreen(
     onBack: () -> Unit
 ) {
     val routines by viewModel.routines.collectAsStateWithLifecycle()
-    val allExercises by viewModel.exercises.collectAsStateWithLifecycle()
     val initial = remember(routineId, routines) {
         routineId?.let { id -> routines.firstOrNull { it.routine.id == id } }
     }
@@ -302,6 +301,7 @@ fun RoutineEditorScreen(
     var showPicker by remember { mutableStateOf(false) }
 
     if (showPicker) {
+        val allExercises by viewModel.exercises.collectAsStateWithLifecycle()
         ModalBottomSheet(
             onDismissRequest = { showPicker = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer

@@ -553,7 +553,11 @@ private fun HistoryTab(
                 val durationSec = item.durationSeconds
                 val prCount = item.prCount
                 val completedSets = item.completedSets
-                AscendCard(modifier = Modifier.clickable { onInspectSession(sw) }) {
+                AscendCard(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onInspectSession(sw) }
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -967,6 +971,10 @@ private fun ConsistencyHeatmapCard(
     var inspectedDay by remember(consistency.heatmapWeeks) { mutableStateOf<HeatmapDay?>(null) }
 
     AscendCard {
+        val surfaceHighColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        val primaryColor = MaterialTheme.colorScheme.primary
+        val level2Color = primaryColor.copy(alpha = 0.65f)
+        val level1Color = primaryColor.copy(alpha = 0.35f)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1044,10 +1052,6 @@ private fun ConsistencyHeatmapCard(
                     }
                 }
             }
-            val surfaceHighColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            val primaryColor = MaterialTheme.colorScheme.primary
-            val level2Color = primaryColor.copy(alpha = 0.65f)
-            val level1Color = primaryColor.copy(alpha = 0.35f)
             val weeks = consistency.heatmapWeeks
             Spacer(
                 modifier = Modifier
@@ -1120,12 +1124,9 @@ private fun ConsistencyHeatmapCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            val legendColors = listOf(
-                MaterialTheme.colorScheme.surfaceContainerHigh,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                MaterialTheme.colorScheme.primary
-            )
+            val legendColors = remember(surfaceHighColor, primaryColor) {
+                listOf(surfaceHighColor, level1Color, level2Color, primaryColor)
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)

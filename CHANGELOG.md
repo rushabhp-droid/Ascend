@@ -14,19 +14,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Apply a Material You wallpaper-derived color scheme by default on Android 12+, with an expressive dark fallback and an optional AMOLED background that preserves the active accents.
-- Focus the workout home on a Today telemetry strip, a single routine hero, muscle readiness, an eight-week volume trend, and a bottom-docked quick-adjust/rest bar with a compact active header.
-- Use a full-screen routine editor, a three-segment Progress view with heatmap tooltips and session UNDO, and a tabbed hydration sheet with in-context glossary help.
+- Apply a Material You wallpaper-derived color scheme by default on Android 12+, with an expressive dark fallback and an opt-in AMOLED dark overlay that preserves the active accents.
+- Focus the workout home on a Today telemetry strip, a single TODAY routine hero with **Start Workout** and **Start Empty Workout**, muscle readiness, an eight-week volume trend, and a bottom-docked quick-adjust/rest bar with a compact active header.
+- Show today's hydration in the workout telemetry strip with a one-tap quick-log chip that opens the tabbed calculator and reminder sheet.
+- Use a full-screen routine editor with a 2×2 control grid, a three-segment Progress view with heatmap tooltips and session UNDO, and a tabbed hydration sheet with in-context glossary help.
 
 ### Changed
 
 - Reduce background work by sharing cold dashboard flows, streaming daily hydration totals from Room, aggregating PR and analytics data in single passes, and caching routine sort keys.
-- Keep Settings state tied to the active ViewModel and reduce recomposition from optional supplied state paths.
-- Re-read stored sets before applying edits and completion so queued quick-adjust values persist consistently.
+- Keep Settings state tied to the active ViewModel and collect picker/dialog state only while its surface is open to reduce recomposition from optional supplied state paths.
+- Polish the empty TODAY and readiness states with muted helper text, clearer spacing, and a full-width Start Empty Workout action.
 
 ### Fixed
 
 - Compare rep records against every qualifying earlier-session load, with regression coverage for mixed-load histories.
+- Re-read stored sets before applying edits and completion so queued quick-adjust values persist consistently.
+- Keep focused-set highlighting scoped to its exercise card and clip rounded history and completed-exercise cards consistently.
 - Remove WorkManager's unused network connectivity permission and clean up unused imports and declarations.
 
 ## [1.4.1] - 2026-12-02
@@ -171,7 +174,8 @@ Initial release (`versionCode = 1`). First public snapshot of the offline-first 
 ### Fixed
 - Nothing (initial release).
 
-[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.0
 [1.4.1]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.4.1
 [1.4.0]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.4.0
 [1.3.1]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.3.1
