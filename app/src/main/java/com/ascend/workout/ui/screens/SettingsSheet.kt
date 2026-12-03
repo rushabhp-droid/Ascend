@@ -65,7 +65,33 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.nio.charset.StandardCharsets
+
 private val REST_TIMER_OPTIONS = listOf(60, 90, 120, 150)
+private const val MAX_BACKUP_READ_BYTES = 10 * 1024 * 1024
+
+private sealed interface BackupReadOutcome {
+    data class Content(val text: String) : BackupReadOutcome
+    data class Failure(val message: String) : BackupReadOutcome
+}
+
+private fun readBoundedUtf8Text(stream: InputStream, maxBytes: Int = MAX_BACKUP_READ_BYTES): BackupReadOutcome {
+    val buffer = ByteArray(8192)
+    val output = ByteArrayOutputStream()
+    var total = 0
+    while (true) {
+        val read = stream.read(buffer)
+        if (read <= 0) break
+        total += read
+        if (total > maxBytes) {
+            return BackupReadOutcome.Failure("Backup file exceeds the 10 MB size limit.")
+        }
+        output.write(buffer, 0, read)
+    }
+    return BackupReadOutcome.Content(output.toString(StandardCharsets.UTF_8.name()))
+}
 
 @Composable
 fun SettingsSheetContent(
@@ -89,15 +115,18 @@ fun SettingsSheetContent(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val raw = withContext(Dispatchers.IO) {
+            val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        readBoundedUtf8Text(stream)
+                    } ?: BackupReadOutcome.Failure("Unable to read selected backup file.")
+                }.getOrElse {
+                    BackupReadOutcome.Failure("Unable to read selected backup file.")
+                }
             }
-            if (raw == null) {
-                viewModel.setBackupError("Unable to read selected backup file.")
-            } else {
-                viewModel.previewBackupJson(raw)
+            when (outcome) {
+                is BackupReadOutcome.Content -> viewModel.previewBackupJson(outcome.text)
+                is BackupReadOutcome.Failure -> viewModel.setBackupError(outcome.message)
             }
         }
     }
@@ -172,6 +201,7 @@ fun SettingsSheetContent(
     if (showChangePinDialog) {
         ChangeBackupPinDialog(
             onDismiss = { showChangePinDialog = false },
+            pinCooldownSeconds = viewModel::pinCooldownSeconds,
             onSubmit = { currentPin, newPin ->
                 val ok = viewModel.updateBackupPin(currentPin, newPin)
                 if (ok) showChangePinDialog = false
@@ -186,6 +216,7 @@ fun SettingsSheetContent(
                 biometricCapability == BiometricCapability.AVAILABLE &&
                 activity != null,
             onDismiss = { showDisableLockDialog = false },
+            pinCooldownSeconds = viewModel::pinCooldownSeconds,
             onVerifyPin = { currentPin ->
                 val ok = viewModel.disableAppLockWithPin(currentPin)
                 if (ok) showDisableLockDialog = false
@@ -588,12 +619,14 @@ fun SettingsSheetContent(
 private fun SetupBackupPinDialog(
     canUseBiometric: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (String, Boolean) -> Unit
+    onConfirm: suspend (String, Boolean) -> Unit
 ) {
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var useBiometric by remember(canUseBiometric) { mutableStateOf(canUseBiometric) }
     var error by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -648,13 +681,20 @@ private fun SetupBackupPinDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isSaving,
                 onClick = {
                     when {
                         !PinHasher.isValidPinFormat(pin) ->
                             error = "PIN must be ${PinHasher.MIN_PIN_LENGTH}–${PinHasher.MAX_PIN_LENGTH} digits."
                         pin != confirmPin ->
                             error = "PINs do not match."
-                        else -> onConfirm(pin, useBiometric)
+                        else -> {
+                            isSaving = true
+                            scope.launch {
+                                onConfirm(pin, useBiometric)
+                                isSaving = false
+                            }
+                        }
                     }
                 }
             ) { Text("Enable Lock") }
@@ -668,16 +708,20 @@ private fun SetupBackupPinDialog(
 @Composable
 private fun ChangeBackupPinDialog(
     onDismiss: () -> Unit,
-    onSubmit: (String, String) -> Boolean
+    pinCooldownSeconds: () -> Int,
+    onSubmit: suspend (String, String) -> Boolean
 ) {
     var currentPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text("Change Backup PIN") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -724,14 +768,31 @@ private fun ChangeBackupPinDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isSaving,
                 onClick = {
+                    val cooldown = pinCooldownSeconds()
                     when {
+                        cooldown > 0 ->
+                            error = "Too many attempts. Wait ${cooldown}s."
                         !PinHasher.isValidPinFormat(newPin) ->
                             error = "New PIN must be ${PinHasher.MIN_PIN_LENGTH}–${PinHasher.MAX_PIN_LENGTH} digits."
                         newPin != confirmPin ->
                             error = "New PINs do not match."
-                        !onSubmit(currentPin, newPin) ->
-                            error = "Current PIN is incorrect."
+                        else -> {
+                            isSaving = true
+                            scope.launch {
+                                val ok = onSubmit(currentPin, newPin)
+                                isSaving = false
+                                if (!ok) {
+                                    val nextCooldown = pinCooldownSeconds()
+                                    error = if (nextCooldown > 0) {
+                                        "Too many attempts. Wait ${nextCooldown}s."
+                                    } else {
+                                        "Current PIN is incorrect."
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             ) { Text("Update PIN") }
@@ -746,15 +807,19 @@ private fun ChangeBackupPinDialog(
 private fun VerifyPinToDisableDialog(
     canUseBiometric: Boolean,
     onDismiss: () -> Unit,
-    onVerifyPin: (String) -> Boolean,
+    pinCooldownSeconds: () -> Int,
+    onVerifyPin: suspend (String) -> Boolean,
     onTriggerBiometric: () -> Unit
 ) {
     var currentPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var isVerifying by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         title = { Text("Disable App Lock") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -787,9 +852,25 @@ private fun VerifyPinToDisableDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isVerifying,
                 onClick = {
-                    if (!onVerifyPin(currentPin)) {
-                        error = "Incorrect PIN."
+                    val cooldown = pinCooldownSeconds()
+                    if (cooldown > 0) {
+                        error = "Too many attempts. Wait ${cooldown}s."
+                        return@Button
+                    }
+                    isVerifying = true
+                    scope.launch {
+                        val ok = onVerifyPin(currentPin)
+                        isVerifying = false
+                        if (!ok) {
+                            val nextCooldown = pinCooldownSeconds()
+                            error = if (nextCooldown > 0) {
+                                "Too many attempts. Wait ${nextCooldown}s."
+                            } else {
+                                "Incorrect PIN."
+                            }
+                        }
                     }
                 }
             ) { Text("Disable") }

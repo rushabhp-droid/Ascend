@@ -90,6 +90,7 @@ sealed interface AiParseResult {
 }
 
 object AiRoutineCodec {
+    private const val MAX_INPUT_CHARS = 512_000
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -176,6 +177,9 @@ object AiRoutineCodec {
         rawText: String,
         existingExercises: List<ExerciseEntity>
     ): AiParseResult {
+        if (rawText.length > MAX_INPUT_CHARS) {
+            return AiParseResult.Error("Input is too large to parse safely (limit is 512 KB).")
+        }
         val cleaned = extractJsonPayload(rawText)
         if (cleaned.isBlank()) {
             return AiParseResult.Error("Clipboard/input is empty. Paste the JSON response from your AI model.")

@@ -607,28 +607,32 @@ class ProgressAndLibraryViewModel(
         }
     }
 
-    fun enableAppLock(pin: String, enableBiometric: Boolean) {
-        preferences.enableAppLockWithPin(pin, enableBiometric)
+    suspend fun enableAppLock(pin: String, enableBiometric: Boolean) {
+        withContext(Dispatchers.Default) {
+            preferences.enableAppLockWithPin(pin, enableBiometric)
+        }
     }
 
     fun setBiometricLockEnabled(enabled: Boolean) {
         preferences.setBiometricLockEnabled(enabled)
     }
 
-    fun verifyBackupPin(pin: String): Boolean = preferences.verifyBackupPin(pin)
+    fun pinCooldownSeconds(): Int = preferences.pinCooldownSeconds()
 
-    fun updateBackupPin(currentPin: String, newPin: String): Boolean {
-        if (!preferences.verifyBackupPin(currentPin)) return false
-        preferences.updateBackupPin(newPin)
-        return true
-    }
+    suspend fun updateBackupPin(currentPin: String, newPin: String): Boolean =
+        withContext(Dispatchers.Default) {
+            if (!preferences.verifyBackupPin(currentPin)) return@withContext false
+            preferences.updateBackupPin(newPin)
+            true
+        }
 
-    fun disableAppLockWithPin(currentPin: String): Boolean {
-        if (!preferences.verifyBackupPin(currentPin)) return false
-        preferences.disableAppLock()
-        appLockManager.unlock()
-        return true
-    }
+    suspend fun disableAppLockWithPin(currentPin: String): Boolean =
+        withContext(Dispatchers.Default) {
+            if (!preferences.verifyBackupPin(currentPin)) return@withContext false
+            preferences.disableAppLock()
+            appLockManager.unlock()
+            true
+        }
 
     fun disableAppLockAfterBiometric() {
         preferences.disableAppLock()

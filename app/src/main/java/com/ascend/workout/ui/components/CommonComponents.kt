@@ -157,8 +157,16 @@ fun TrendLineChart(
         return
     }
 
-    val minVal = remember(points) { points.minOf { it.value } }
-    val maxVal = remember(points) { points.maxOf { it.value } }
+    val (minVal, maxVal) = remember(points) {
+        var minV = points[0].value
+        var maxV = points[0].value
+        for (i in 1 until points.size) {
+            val v = points[i].value
+            if (v < minV) minV = v
+            if (v > maxV) maxV = v
+        }
+        minV to maxV
+    }
     val range = (maxVal - minVal).takeIf { it > 0.001 } ?: 1.0
 
     Column(modifier = modifier.fillMaxWidth()) {

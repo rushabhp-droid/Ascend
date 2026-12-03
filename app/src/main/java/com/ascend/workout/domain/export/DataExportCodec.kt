@@ -104,6 +104,7 @@ data class ExportWaterLog(
 
 object DataExportCodec {
     const val CURRENT_SCHEMA_VERSION = 1
+    private const val MAX_BACKUP_CHARS = 10_000_000
 
     private val prettyJson = Json { prettyPrint = true }
     private val lenientJson = Json {
@@ -205,6 +206,9 @@ object DataExportCodec {
     }
 
     fun decodeAndValidate(rawJson: String): BackupDecodeResult {
+        if (rawJson.length > MAX_BACKUP_CHARS) {
+            return BackupDecodeResult.Error("Backup file exceeds the 10 MB size limit.")
+        }
         val trimmed = rawJson.trim()
         if (trimmed.isBlank()) {
             return BackupDecodeResult.Error("Backup file is empty.")

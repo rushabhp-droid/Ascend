@@ -123,6 +123,12 @@ import com.ascend.workout.ui.viewmodel.HomeTelemetryUi
 import com.ascend.workout.ui.viewmodel.WorkoutViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val RECOVERY_TIME_FORMATTER = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
 
 private data class PlateCalculatorLaunch(
     val exerciseId: Long?,
@@ -1195,8 +1201,9 @@ private fun ActiveWorkoutView(
             if (isRecoveredSession) {
                 item(key = "recovery_banner", contentType = "recovery_banner") {
                     val startLabel = remember(workoutUi.session.startedAt) {
-                        java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.US)
-                            .format(java.util.Date(workoutUi.session.startedAt))
+                        Instant.ofEpochMilli(workoutUi.session.startedAt)
+                            .atZone(ZoneId.systemDefault())
+                            .format(RECOVERY_TIME_FORMATTER)
                     }
                     AscendCard(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
