@@ -60,6 +60,7 @@ import com.ascend.workout.domain.util.WorkoutMath
 import com.ascend.workout.ui.components.AscendCard
 import com.ascend.workout.ui.components.PillBadge
 import com.ascend.workout.ui.components.StatTile
+import com.ascend.workout.ui.components.TermInfoButton
 import com.ascend.workout.ui.components.TrendLineChart
 import com.ascend.workout.ui.viewmodel.ProgressAndLibraryViewModel
 
@@ -228,10 +229,19 @@ fun ExercisesScreen(viewModel: ProgressAndLibraryViewModel) {
                     )
                 }
 
-                Text(
-                    "Estimated 1RM Progression (${settings.weightUnit.label})",
-                    style = MaterialTheme.typography.titleMedium
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "Estimated 1RM Progression (${settings.weightUnit.label})",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    TermInfoButton(
+                        term = "Est. 1RM (e1RM)",
+                        explanation = "Estimated One-Rep Max predicts the heaviest single repetition you could lift based on your working set weight, reps (up to 15), and optional RPE using the Epley formula."
+                    )
+                }
                 TrendLineChart(
                     points = selectedStats.trendPoints,
                     unitSuffix = " ${settings.weightUnit.label}"

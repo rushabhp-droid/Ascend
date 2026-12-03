@@ -37,10 +37,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -78,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -110,14 +113,17 @@ import com.ascend.workout.domain.model.TimerMode
 import com.ascend.workout.domain.model.WeightUnit
 import com.ascend.workout.domain.overload.OverloadSuggestion
 import com.ascend.workout.domain.util.WarmupSetPlan
+import com.ascend.workout.domain.util.WaterCalculator
 import com.ascend.workout.domain.util.WorkoutMath
 import com.ascend.workout.timer.RestTimerState
 import com.ascend.workout.ui.components.AscendCard
 import com.ascend.workout.ui.components.IntervalTimerSheetContent
 import com.ascend.workout.ui.components.PillBadge
 import com.ascend.workout.ui.components.PlateAndWarmupSheetContent
+import com.ascend.workout.ui.components.TermInfoButton
 import com.ascend.workout.ui.viewmodel.ActiveWorkoutUiState
 import com.ascend.workout.ui.viewmodel.FinishedWorkoutSummary
+import com.ascend.workout.ui.viewmodel.HomeTelemetryUi
 import com.ascend.workout.ui.viewmodel.WorkoutViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -336,10 +342,13 @@ fun WorkoutScreen(
         val routines by viewModel.routines.collectAsStateWithLifecycle()
         val readiness by viewModel.muscleReadiness.collectAsStateWithLifecycle()
         val mesocycle by viewModel.mesocycleStatus.collectAsStateWithLifecycle()
+        val telemetry by viewModel.homeTelemetry.collectAsStateWithLifecycle()
         IdleWorkoutDashboard(
             routines = routines,
             readiness = readiness,
             mesocycle = mesocycle,
+            telemetry = telemetry,
+            onQuickLogWater = viewModel::quickLogWater,
             onToggleDeload = viewModel::setDeloadModeEnabled,
             onResetMesocycle = viewModel::resetMesocycleBlock,
             onStartEmpty = { viewModel.startEmptyWorkout() },
@@ -385,6 +394,7 @@ fun WorkoutScreen(
             onAdjustRest = viewModel::adjustRestTimer,
             onSkipRest = viewModel::skipRestTimer,
             onUpdateSet = viewModel::updateSet,
+            onNudgeSet = viewModel::nudgeSetValues,
             onToggleSet = viewModel::toggleSetCompleted,
             onDeleteSet = viewModel::deleteSet,
             onAddSet = { exId, order, setType -> viewModel.addSet(exId, order, setType) },
@@ -415,6 +425,8 @@ private fun IdleWorkoutDashboard(
     routines: List<RoutineWithExercises>,
     readiness: List<MuscleRecoveryStatus>,
     mesocycle: MesocycleStatus,
+    telemetry: HomeTelemetryUi,
+    onQuickLogWater: (Int) -> Unit,
     onToggleDeload: (Boolean) -> Unit,
     onResetMesocycle: () -> Unit,
     onStartEmpty: () -> Unit,
@@ -427,6 +439,20 @@ private fun IdleWorkoutDashboard(
     val trainedMuscles = remember(readiness) {
         readiness.filter { it.hoursSinceLastTrained != null }.sortedBy { it.readinessPercent }
     }
+    val heroRoutine = remember(routines, telemetry.upNextRoutineId) {
+        telemetry.upNextRoutineId?.let { id -> routines.firstOrNull { it.routine.id == id } }
+            ?: routines.firstOrNull()
+    }
+    val remainingRoutines = remember(routines, heroRoutine) {
+        val heroId = heroRoutine?.routine?.id
+        if (heroId == null) routines else routines.filterNot { it.routine.id == heroId }
+    }
+    val quickCupMl = remember(telemetry.unit) {
+        WaterCalculator.defaultQuickCupOptionsMl(telemetry.unit).firstOrNull() ?: 250
+    }
+    val weekProgress = (telemetry.workoutsThisWeek.toFloat() / telemetry.weeklyGoal.coerceAtLeast(1).toFloat())
+        .coerceIn(0f, 1f)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -477,27 +503,243 @@ private fun IdleWorkoutDashboard(
             }
         }
 
-        item(key = "start_empty", contentType = "cta_button") {
-            Button(
-                onClick = onStartEmpty,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(999.dp)
+        item(key = "telemetry_strip", contentType = "telemetry_strip") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Start Empty Workout",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+                AscendCard(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(116.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Workouts",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${telemetry.workoutsThisWeek} / ${telemetry.weeklyGoal}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { weekProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                    }
+                }
+
+                AscendCard(
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(116.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onOpenWaterCalculator() },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = "Hydration",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "${WaterCalculator.formatTotalVolume(telemetry.todayWaterMl, telemetry.unit)} / ${WaterCalculator.formatTotalVolume(telemetry.waterGoalMl, telemetry.unit)}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            onClick = { onQuickLogWater(quickCupMl) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "+${WaterCalculator.formatCupSize(quickCupMl, telemetry.unit)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+
+                AscendCard(
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .height(116.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Block",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                TermInfoButton(
+                                    term = "Mesocycle & Deload",
+                                    explanation = "A Mesocycle tracks weeks inside a 4–6 week progressive block. Enabling Deload scales overload targets to ~75% load and ~70% reps for active recovery."
+                                )
+                            }
+                            Text(
+                                text = "Wk ${mesocycle.blockWeek}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = when {
+                                mesocycle.deloadModeActive -> "Deload On"
+                                mesocycle.deloadSuggested -> "Deload Due"
+                                else -> "Ready"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (mesocycle.deloadModeActive || mesocycle.deloadSuggested) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "hero_up_next", contentType = "hero_card") {
+            if (heroRoutine != null) {
+                val heroPreview = remember(heroRoutine.exercises) {
+                    heroRoutine.exercises
+                        .sortedBy { it.routineExercise.orderIndex }
+                        .take(3)
+                        .joinToString(" • ") { it.exercise.name }
+                }
+                AscendCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PillBadge(
+                            text = "UP NEXT • ${heroRoutine.routine.splitTag}",
+                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "${heroRoutine.exercises.size} exercises",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = heroRoutine.routine.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (heroPreview.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = heroPreview,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = { onStartRoutine(heroRoutine.routine.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Start Workout",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = onStartEmpty,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Start Empty Workout", fontWeight = FontWeight.Medium)
+                    }
+                }
+            } else {
+                Button(
+                    onClick = onStartEmpty,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Start Empty Workout",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
 
         item(key = "ai_banner", contentType = "ai_banner") {
             AscendCard(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -521,12 +763,15 @@ private fun IdleWorkoutDashboard(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Copy a tailored prompt, ask any AI model, and paste the JSON straight into Ascend.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            "Copy a tailored prompt, ask any AI model, and paste JSON straight into Ascend.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    FilledTonalButton(onClick = onOpenAiWizard) {
+                    FilledTonalButton(
+                        onClick = onOpenAiWizard,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
                         Text("Open")
                     }
                 }
@@ -542,11 +787,20 @@ private fun IdleWorkoutDashboard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "Mesocycle & Readiness",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Mesocycle & Readiness",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                TermInfoButton(
+                                    term = "Mesocycle & Deload",
+                                    explanation = "Shows where you are in your current training block and lets you toggle Deload mode (~75% suggested load, ~70% reps) when fatigue accumulates."
+                                )
+                            }
                             Text(
                                 text = mesocycle.summaryText,
                                 style = MaterialTheme.typography.labelMedium,
@@ -603,13 +857,15 @@ private fun IdleWorkoutDashboard(
             }
         }
 
-        item(key = "routines_heading", contentType = "section_heading") {
-            Text(
-                text = "Start From Routine",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+        if (remainingRoutines.isNotEmpty() || routines.isEmpty()) {
+            item(key = "routines_heading", contentType = "section_heading") {
+                Text(
+                    text = if (heroRoutine != null) "Other Routines" else "Start From Routine",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
         }
 
         if (routines.isEmpty()) {
@@ -623,7 +879,7 @@ private fun IdleWorkoutDashboard(
             }
         } else {
             items(
-                items = routines,
+                items = remainingRoutines,
                 key = { it.routine.id },
                 contentType = { "routine_card" }
             ) { rw ->
@@ -636,57 +892,51 @@ private fun IdleWorkoutDashboard(
                 AscendCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PillBadge(
-                            text = rw.routine.splitTag,
-                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "${rw.exercises.size} exercises",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = rw.routine.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (rw.routine.description.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = rw.routine.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (preview.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = preview,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(
-                        onClick = { onStartRoutine(rw.routine.id) },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Start Workout", fontWeight = FontWeight.SemiBold)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PillBadge(
+                                    text = rw.routine.splitTag,
+                                    backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "${rw.exercises.size} exercises",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = rw.routine.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (preview.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = preview,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = { onStartRoutine(rw.routine.id) },
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Text("Start", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -862,6 +1112,7 @@ private fun ActiveWorkoutView(
     onAdjustRest: (Int) -> Unit,
     onSkipRest: () -> Unit,
     onUpdateSet: (WorkoutSetEntity, Double, Int, Float?, SetType, Int?, Double?) -> Unit,
+    onNudgeSet: (WorkoutSetEntity, ExerciseEntity, Double, Int) -> Unit,
     onToggleSet: (WorkoutSetEntity, ExerciseEntity) -> Unit,
     onDeleteSet: (Long) -> Unit,
     onAddSet: (Long, Int, SetType) -> Unit,
@@ -883,12 +1134,31 @@ private fun ActiveWorkoutView(
     var editingTitle by remember(workoutUi.session.id) {
         mutableStateOf(workoutUi.session.name)
     }
+    var expandedCompletedIds by remember(workoutUi.session.id) {
+        mutableStateOf(emptySet<Long>())
+    }
+    var focusedSetId by remember(workoutUi.session.id) {
+        mutableStateOf<Long?>(null)
+    }
+
+    val activeTargetPair = remember(grouped, focusedSetId) {
+        val byFocus = focusedSetId?.let { id ->
+            grouped.firstNotNullOfOrNull { g ->
+                g.sets.firstOrNull { it.set.id == id }?.let { g.exercise to it.set }
+            }
+        }
+        byFocus ?: grouped.firstNotNullOfOrNull { g ->
+            g.sets.firstOrNull { !it.set.isCompleted }?.let { g.exercise to it.set }
+        }
+    }
+    val weightStep = if (unit == WeightUnit.KG) 2.5 else 5.0
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        // Compact 2-line active workout header
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             tonalElevation = 1.dp
@@ -896,59 +1166,29 @@ private fun ActiveWorkoutView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                BasicTextField(
-                    value = editingTitle,
-                    onValueChange = {
-                        editingTitle = it
-                        onUpdateSessionName(it)
-                    },
-                    maxLines = 2,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    textStyle = MaterialTheme.typography.titleLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(
-                        onClick = onOpenIntervalTimer,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.AvTimer,
-                            contentDescription = "EMOM / Circuit Timer",
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                    IconButton(
-                        onClick = onStartManualRest,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Timer,
-                            contentDescription = "Start ${defaultRestSeconds}s timer",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(
-                        onClick = onDiscardClick,
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = "Discard workout",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                    FilledTonalButton(
+                    BasicTextField(
+                        value = editingTitle,
+                        onValueChange = {
+                            editingTitle = it
+                            onUpdateSessionName(it)
+                        },
+                        maxLines = 2,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        textStyle = MaterialTheme.typography.titleLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
                         onClick = onFinishClick,
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp),
@@ -957,39 +1197,73 @@ private fun ActiveWorkoutView(
                         Text("Finish", fontWeight = FontWeight.SemiBold)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                FlowRow(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    SessionElapsedClock(startedAtMillis = workoutUi.session.startedAt)
-                    Text(
-                        text = "Vol: ${WorkoutMath.formatWeight(liveVolumeKg, unit)}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "$completedCount / ${workoutUi.totalSetCount} sets",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SessionElapsedClock(startedAtMillis = workoutUi.session.startedAt)
+                        Text(
+                            text = WorkoutMath.formatWeight(liveVolumeKg, unit),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "$completedCount / ${workoutUi.totalSetCount} sets",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = onOpenIntervalTimer,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.AvTimer,
+                                contentDescription = "EMOM / Circuit Timer",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onStartManualRest,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Timer,
+                                contentDescription = "Start ${defaultRestSeconds}s timer",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onDiscardClick,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Discard workout",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Isolated Rest Timer subscription so ticks never recompose the exercise list
-        RestTimerBanner(
-            restTimerFlow = restTimerFlow,
-            onAdjustRest = onAdjustRest,
-            onPauseResumeRest = onPauseResumeRest,
-            onSkipRest = onSkipRest
-        )
-
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (isRecoveredSession) {
                 item(key = "recovery_banner", contentType = "recovery_banner") {
@@ -1061,43 +1335,65 @@ private fun ActiveWorkoutView(
             itemsIndexed(
                 items = grouped,
                 key = { _, group -> group.firstSetId },
-                contentType = { _, _ -> "exercise_log_card" }
+                contentType = { _, group ->
+                    val allDone = group.sets.isNotEmpty() && group.sets.all { it.set.isCompleted }
+                    if (allDone && group.firstSetId !in expandedCompletedIds) "collapsed_exercise" else "exercise_log_card"
+                }
             ) { groupIndex, group ->
-                val activeWeightKg = group.activeWeightKg
-                ExerciseLogCard(
-                    exercise = group.exercise,
-                    sets = group.sets,
-                    previousSets = previousHints[group.exercise.id].orEmpty(),
-                    overloadSuggestion = overloadSuggestions[group.exercise.id],
-                    supersetGroup = group.sets.firstOrNull()?.set?.supersetGroup,
-                    canMoveUp = groupIndex > 0,
-                    canMoveDown = groupIndex in 0 until grouped.lastIndex,
-                    unit = unit,
-                    onUpdateSet = onUpdateSet,
-                    onToggleSet = { set -> onToggleSet(set, group.exercise) },
-                    onDeleteSet = onDeleteSet,
-                    onAddSet = { setType -> onAddSet(group.exercise.id, group.order, setType) },
-                    onQuickWarmups = {
-                        onQuickWarmups(group.exercise, group.order, activeWeightKg)
-                    },
-                    onOpenPlateCalculator = {
-                        onOpenPlateCalculator(group.exercise.id, group.order, group.exercise.name, activeWeightKg)
-                    },
-                    onStartTimedHold = { seconds ->
-                        onStartTimedHold(seconds, group.exercise.name)
-                    },
-                    onApplyOverload = { suggestion ->
-                        onApplyOverload(group.order, suggestion)
-                    },
-                    onCycleSuperset = {
-                        onCycleSuperset(group.order, group.sets.firstOrNull()?.set?.supersetGroup)
-                    },
-                    onSwapExercise = { onSwapExercise(group.exercise.id, group.order) },
-                    onMoveUp = { onMoveExerciseUp(group.order) },
-                    onMoveDown = { onMoveExerciseDown(group.order) },
-                    onEditCueNotes = { onEditCueNotes(group.exercise) },
-                    onRemoveExercise = { onRemoveExercise(group.exercise.id, group.order) }
-                )
+                val allDone = group.sets.isNotEmpty() && group.sets.all { it.set.isCompleted }
+                val isCollapsed = allDone && group.firstSetId !in expandedCompletedIds
+                if (isCollapsed) {
+                    CollapsedCompletedExerciseCard(
+                        exercise = group.exercise,
+                        sets = group.sets,
+                        unit = unit,
+                        onExpand = {
+                            expandedCompletedIds = expandedCompletedIds + group.firstSetId
+                        }
+                    )
+                } else {
+                    val activeWeightKg = group.activeWeightKg
+                    ExerciseLogCard(
+                        exercise = group.exercise,
+                        sets = group.sets,
+                        previousSets = previousHints[group.exercise.id].orEmpty(),
+                        overloadSuggestion = overloadSuggestions[group.exercise.id],
+                        supersetGroup = group.sets.firstOrNull()?.set?.supersetGroup,
+                        canMoveUp = groupIndex > 0,
+                        canMoveDown = groupIndex in 0 until grouped.lastIndex,
+                        canCollapse = allDone,
+                        focusedSetId = focusedSetId,
+                        unit = unit,
+                        onCollapse = {
+                            expandedCompletedIds = expandedCompletedIds - group.firstSetId
+                        },
+                        onFocusSet = { setId -> focusedSetId = setId },
+                        onUpdateSet = onUpdateSet,
+                        onToggleSet = { set -> onToggleSet(set, group.exercise) },
+                        onDeleteSet = onDeleteSet,
+                        onAddSet = { setType -> onAddSet(group.exercise.id, group.order, setType) },
+                        onQuickWarmups = {
+                            onQuickWarmups(group.exercise, group.order, activeWeightKg)
+                        },
+                        onOpenPlateCalculator = {
+                            onOpenPlateCalculator(group.exercise.id, group.order, group.exercise.name, activeWeightKg)
+                        },
+                        onStartTimedHold = { seconds ->
+                            onStartTimedHold(seconds, group.exercise.name)
+                        },
+                        onApplyOverload = { suggestion ->
+                            onApplyOverload(group.order, suggestion)
+                        },
+                        onCycleSuperset = {
+                            onCycleSuperset(group.order, group.sets.firstOrNull()?.set?.supersetGroup)
+                        },
+                        onSwapExercise = { onSwapExercise(group.exercise.id, group.order) },
+                        onMoveUp = { onMoveExerciseUp(group.order) },
+                        onMoveDown = { onMoveExerciseDown(group.order) },
+                        onEditCueNotes = { onEditCueNotes(group.exercise) },
+                        onRemoveExercise = { onRemoveExercise(group.exercise.id, group.order) }
+                    )
+                }
             }
 
             item(key = "add_exercise_btn", contentType = "add_exercise_btn") {
@@ -1106,7 +1402,7 @@ private fun ActiveWorkoutView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
@@ -1114,6 +1410,171 @@ private fun ActiveWorkoutView(
                     Text("Add Exercise", fontWeight = FontWeight.Medium)
                 }
             }
+        }
+
+        // Bottom-Docked Thumb Zone: Quick-adjust bar + isolated RestTimerBanner
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 2.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                activeTargetPair?.let { (targetEx, targetSet) ->
+                    val deltaUnitText = if (unit == WeightUnit.KG) "2.5" else "5"
+                    val secondLabel = when (targetEx.trackingType) {
+                        ExerciseTrackingType.TIMED -> "5s"
+                        ExerciseTrackingType.CARDIO -> "1m"
+                        ExerciseTrackingType.WEIGHT_REPS -> "1"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalButton(
+                            onClick = { onNudgeSet(targetSet, targetEx, -weightStep, 0) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 1.dp, minHeight = 36.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text("-$deltaUnitText", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
+                        }
+                        FilledTonalButton(
+                            onClick = { onNudgeSet(targetSet, targetEx, weightStep, 0) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 1.dp, minHeight = 36.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text("+$deltaUnitText", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
+                        }
+                        FilledTonalButton(
+                            onClick = { onNudgeSet(targetSet, targetEx, 0.0, -1) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 1.dp, minHeight = 36.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text("-$secondLabel", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
+                        }
+                        FilledTonalButton(
+                            onClick = { onNudgeSet(targetSet, targetEx, 0.0, 1) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minWidth = 1.dp, minHeight = 36.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text("+$secondLabel", style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
+                        }
+                        Button(
+                            onClick = { onToggleSet(targetSet, targetEx) },
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .defaultMinSize(minWidth = 1.dp, minHeight = 36.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = if (targetSet.isCompleted) "Undo" else "Next ✓",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                // Isolated Rest Timer subscription so ticks never recompose the exercise list
+                RestTimerBanner(
+                    restTimerFlow = restTimerFlow,
+                    onAdjustRest = onAdjustRest,
+                    onPauseResumeRest = onPauseResumeRest,
+                    onSkipRest = onSkipRest
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollapsedCompletedExerciseCard(
+    exercise: ExerciseEntity,
+    sets: List<WorkoutSetWithExercise>,
+    unit: WeightUnit,
+    onExpand: () -> Unit
+) {
+    val summary = remember(sets, unit, exercise.trackingType) {
+        val count = sets.size
+        val hasPr = sets.any { it.set.hasAnyPr }
+        val topText = when (exercise.trackingType) {
+            ExerciseTrackingType.WEIGHT_REPS -> {
+                val top = sets.maxByOrNull { it.set.weightKg * it.set.reps }?.set
+                top?.let { "${WorkoutMath.formatWeight(it.weightKg, unit)} × ${it.reps}" } ?: ""
+            }
+            ExerciseTrackingType.TIMED -> {
+                val top = sets.maxByOrNull { it.set.durationSeconds ?: 0 }?.set
+                top?.let { "${it.durationSeconds ?: 0}s" } ?: ""
+            }
+            ExerciseTrackingType.CARDIO -> {
+                val top = sets.maxByOrNull { it.set.distanceMeters ?: 0.0 }?.set
+                top?.let { WorkoutMath.formatDistance(it.distanceMeters ?: 0.0, unit) } ?: ""
+            }
+        }
+        Triple("$count/$count sets" + if (topText.isNotBlank()) " • Top $topText" else "", hasPr, sets.any { it.set.isPr })
+    }
+
+    AscendCard(
+        modifier = Modifier.clickable(onClick = onExpand),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = "Completed",
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = exercise.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (summary.second) {
+                        PillBadge(
+                            text = if (summary.third) "★ 1RM" else "★ PR",
+                            backgroundColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+                Text(
+                    text = summary.first,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = "Expand completed sets",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -1127,7 +1588,11 @@ private fun ExerciseLogCard(
     supersetGroup: Int?,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    canCollapse: Boolean,
+    focusedSetId: Long?,
     unit: WeightUnit,
+    onCollapse: () -> Unit,
+    onFocusSet: (Long) -> Unit,
     onUpdateSet: (WorkoutSetEntity, Double, Int, Float?, SetType, Int?, Double?) -> Unit,
     onToggleSet: (WorkoutSetEntity) -> Unit,
     onDeleteSet: (Long) -> Unit,
@@ -1217,6 +1682,19 @@ private fun ExerciseLogCard(
                             },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
+                    }
+                    TermInfoButton(
+                        term = "Superset (SS)",
+                        explanation = "Tap + SS to link two or more exercises into a superset (SS A, SS B, SS C) so you perform them back-to-back with minimal rest."
+                    )
+                    if (canCollapse) {
+                        TextButton(
+                            onClick = onCollapse,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 24.dp)
+                        ) {
+                            Text("Collapse", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
                 Text(
@@ -1453,13 +1931,21 @@ private fun ExerciseLogCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Text(
-                "RPE",
-                modifier = Modifier.weight(0.75f),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+            Row(
+                modifier = Modifier.weight(0.85f),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "RPE",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TermInfoButton(
+                    term = "RPE (Rate of Perceived Exertion)",
+                    explanation = "Scale from 1 to 10 measuring set difficulty. RPE 8 means ~2 reps left in reserve; RPE 9 means ~1 rep left; RPE 10 is all-out failure."
+                )
+            }
             Spacer(Modifier.width(72.dp))
         }
 
@@ -1471,7 +1957,9 @@ private fun ExerciseLogCard(
                     set = wrapper.set,
                     trackingType = exercise.trackingType,
                     displayNumber = idx + 1,
+                    isFocused = focusedSetId == wrapper.set.id,
                     unit = unit,
+                    onFocus = { onFocusSet(wrapper.set.id) },
                     onUpdate = onUpdateSet,
                     onToggle = { onToggleSet(wrapper.set) },
                     onDelete = { onDeleteSet(wrapper.set.id) }
@@ -1521,7 +2009,9 @@ private fun SetRowItem(
     set: WorkoutSetEntity,
     trackingType: ExerciseTrackingType,
     displayNumber: Int,
+    isFocused: Boolean,
     unit: WeightUnit,
+    onFocus: () -> Unit,
     onUpdate: (WorkoutSetEntity, Double, Int, Float?, SetType, Int?, Double?) -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit
@@ -1639,10 +2129,10 @@ private fun SetRowItem(
         }
     }
 
-    val rowBg = if (set.isCompleted) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+    val rowBg = when {
+        set.isCompleted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        isFocused -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
 
     Row(
@@ -1715,6 +2205,7 @@ private fun SetRowItem(
             placeholder = "0",
             keyboardType = KeyboardType.Decimal,
             modifier = Modifier.weight(1.1f),
+            onFocus = onFocus,
             onValueChange = {
                 firstColText = it
                 pushUpdate()
@@ -1726,6 +2217,7 @@ private fun SetRowItem(
             placeholder = "0",
             keyboardType = KeyboardType.Number,
             modifier = Modifier.weight(0.95f),
+            onFocus = onFocus,
             onValueChange = {
                 secondColText = it
                 pushUpdate()
@@ -1736,7 +2228,8 @@ private fun SetRowItem(
             value = rpeText,
             placeholder = "-",
             keyboardType = KeyboardType.Decimal,
-            modifier = Modifier.weight(0.75f),
+            modifier = Modifier.weight(0.85f),
+            onFocus = onFocus,
             onValueChange = {
                 rpeText = it
                 pushUpdate()
@@ -1800,6 +2293,7 @@ private fun CompactNumberBox(
     placeholder: String,
     keyboardType: KeyboardType,
     modifier: Modifier = Modifier,
+    onFocus: () -> Unit = {},
     onValueChange: (String) -> Unit
 ) {
     BasicTextField(
@@ -1824,6 +2318,7 @@ private fun CompactNumberBox(
             .height(40.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .onFocusChanged { if (it.isFocused) onFocus() }
             .padding(horizontal = 6.dp),
         decorationBox = { innerTextField ->
             Box(

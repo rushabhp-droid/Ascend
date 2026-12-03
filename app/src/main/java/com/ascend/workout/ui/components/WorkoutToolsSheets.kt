@@ -289,11 +289,20 @@ fun IntervalTimerSheetContent(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            "EMOM & Circuit Interval Timer",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "EMOM & Circuit Interval Timer",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            TermInfoButton(
+                term = "EMOM & Circuit",
+                explanation = "EMOM (Every Minute on the Minute) starts each new round at the start of the interval with no separate rest phase. Circuit alternates timed work intervals with rest periods across rounds."
+            )
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(

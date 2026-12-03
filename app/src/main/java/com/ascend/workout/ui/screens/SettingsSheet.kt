@@ -59,6 +59,7 @@ import com.ascend.workout.domain.model.WeightUnit
 import com.ascend.workout.domain.security.PinHasher
 import com.ascend.workout.domain.util.WaterCalculator
 import com.ascend.workout.health.HealthConnectStatus
+import com.ascend.workout.ui.components.TermInfoButton
 import com.ascend.workout.ui.viewmodel.ProgressAndLibraryViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -282,10 +283,14 @@ fun SettingsSheetContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Dynamic Color (Material You)")
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Material You Color Scheme")
                     Text(
-                        "Match system wallpaper palette",
+                        text = if (settings.dynamicColorEnabled) {
+                            "Default — dynamic colors from your wallpaper"
+                        } else {
+                            "Using Ascend tonal fallback palette"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -295,6 +300,34 @@ fun SettingsSheetContent(
                     onCheckedChange = viewModel::setDynamicColorEnabled
                 )
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text("AMOLED Background")
+                    TermInfoButton(
+                        term = "AMOLED Background",
+                        explanation = "Switches dark mode surfaces to pure black (#000000) to reduce OLED pixel power draw while preserving your Material You accent colors."
+                    )
+                }
+                Text(
+                    text = "Use pure black (#000000) canvas in dark mode",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = settings.amoledBackgroundEnabled,
+                onCheckedChange = viewModel::setAmoledBackgroundEnabled
+            )
         }
 
         Row(

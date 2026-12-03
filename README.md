@@ -1,6 +1,6 @@
 # Ascend — Offline-First Android Gym Workout Tracker
 
-**Ascend** (`com.ascend.workout`) is a 100% offline-first Native Android gym workout tracker built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, and **Kotlinx Serialization**. Designed around a minimal, warm-charcoal Material You dark UI, it pairs zero-friction set logging with an **AI Prompt → JSON Routine Importer** so you can generate custom splits with any external LLM without accounts, subscriptions, or network permissions.
+**Ascend** (`com.ascend.workout`) is a 100% offline-first Native Android gym workout tracker built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, and **Kotlinx Serialization**. Designed around a dark-first Material You interface with an optional AMOLED Background, it pairs zero-friction set logging with an **AI Prompt → JSON Routine Importer** so you can generate custom splits with any external LLM without accounts, subscriptions, or network permissions.
 
 Ascend 1.4.0 adds daily water logging, a hydration goal calculator, and optional reminders. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.4.0](https://github.com/rushabhp-droid/Ascend/releases/download/v1.4.0/Ascend-1.4.0.apk) · [Changelog](CHANGELOG.md)
 
@@ -52,7 +52,16 @@ Captured on an Android 17 emulator using the starter routines. Tap an image to v
 - **Consistency & Streak:** a 12-week calendar heatmap shades each day by workout intensity, tracks active days, shows progress toward the weekly workout goal from your physique profile, and counts consecutive weeks that meet it.
 - **Muscle Readiness & Mesocycle:** readiness percentages, recent hard sets, and hours since last trained are shown for recently trained muscle groups with `Ready` / `Recovering` / `Needs Rest` states. The mesocycle card tracks block week, 14-day average RPE, high-RPE sessions, deload suggestions, an active-deload toggle, and a **Start New Mesocycle Block** action. Deload mode lowers progressive-overload suggestions to about 75% load and 70% reps.
 - Inspectable session history shows timed holds and cardio distance/time correctly, alongside a bodyweight/body-fat/circumference log.
-- System, Light, and Dark themes with manual override and Android 12+ Dynamic Color tracking live wallpaper changes.
+- System, Light, and Dark themes. On Android 12+ (`API 31+`), a wallpaper-derived **Material You** color scheme is the default and tracks live wallpaper changes. A Material 3 Expressive tonal fallback is used when dynamic color is unavailable or disabled. Settings also offers an optional **AMOLED Background** toggle that applies a pure `#000000` dark canvas while preserving Material You accents.
+
+### Revamped UI & navigation
+
+- Bottom navigation keeps **Workout**, **Routines**, **Exercises**, and **Progress** one tap away. Routine editing opens in a dedicated full-screen editor with a 2×2 control grid and non-overflowing `CompactIntegerField` inputs.
+- Workout home opens with a **Today Telemetry Strip** (weekly workouts and goal progress, today's hydration with quick-log, and mesocycle block status) above an **UP NEXT** hero card that previews the next routine and starts it with one tap.
+- During a workout, a compact two-line header, auto-collapsed completed exercises, a bottom-docked thumb quick-adjust bar (±weight/±reps or ±5s/±1min, complete/undo), and a separate docked `RestTimerBanner` keep logging controls reachable without covering set rows.
+- Progress uses a 3-segment **Analytics | History | Body Log** switcher. The consistency heatmap adds month headers, an intensity legend, and tap-to-inspect day tooltips; deleting a completed session is non-destructive and surfaced through an **UNDO** snackbar.
+- Hydration uses a tabbed sheet: **Log & Today** for quick/manual logging, and **Goal & Reminders** for the daily goal and reminder schedule.
+- Accessible `TermInfoButton` `(i)` glossary dialogs explain advanced fitness and app terms throughout the UI.
 
 ### Phase 2 workout tools
 
@@ -63,7 +72,7 @@ Captured on an Android 17 emulator using the starter routines. Tap an image to v
 
 ### Hydration tracking
 
-- In **Progress → Body Log**, tap a cup to add water to today’s total. Open **Water Calculator & Reminder Settings** to log a custom amount or delete an entry. The water-drop icon on the Workout screen opens the same sheet.
+- In **Progress → Body Log**, tap a cup to add water to today’s total. Open the tabbed **Water Calculator & Reminder Settings** sheet—**Log & Today** for quick/manual logging and entry deletion, **Goal & Reminders** for the calculator and reminder schedule. The water-drop icon on the Workout screen opens the same sheet.
 - Enter your bodyweight, choose a session duration for training days, and adjust for warm conditions. Tap **Apply Goal** to save the estimate, or enter your own daily goal. The app displays liters and milliliters or US fluid ounces according to your unit preference.
 - Enable **Hydration Reminders** to choose an interval and daytime window. With App Lock off, a reminder can log one cup directly. With App Lock on, reminders show a generic message.
 - Water entries are stored on-device in milliliters and travel with your JSON backups.
@@ -130,10 +139,10 @@ app/src/main/java/com/ascend/workout/
 ├── widget/AscendWorkoutWidget.kt    # Glance widget, live Room state & CompleteNextSetAction
 ├── tile/AscendQuickTileService.kt   # Quick Settings shortcuts through WorkoutShortcut
 └── ui/
-    ├── theme/Theme.kt               # Minimal Material 3 dark palette + Dynamic Color
-    ├── components/                  # CommonComponents, WorkoutToolsSheets, HydrationSheets
-    ├── viewmodel/                   # WorkoutViewModel, RoutinesViewModel, ProgressAndLibraryViewModel
-    └── screens/                     # PhysiqueSetup, Workout, Routines, AiRoutine, Exercises, Progress, Settings
+    ├── theme/Theme.kt               # Material You default + Expressive fallback + optional AMOLED Background
+    ├── components/                  # CommonComponents (TermInfoButton, CompactIntegerField), tools & tabbed hydration sheets
+    ├── viewmodel/                   # Workout, Routines, Progress & Library view models
+    └── screens/                     # PhysiqueSetup, Workout, Routines/RoutineEditor, AiRoutine, Exercises, Progress, Settings
 ```
 
 All features live in the existing `app` module. The workout sheets in `ui/components/WorkoutToolsSheets.kt` use `domain/util/PlateCalculator.kt`, `domain/util/WarmupGenerator.kt`, and the interval modes in `timer/WorkoutTimerManager.kt`. Analytics live in `domain/analytics/TrainingAnalytics.kt`; progression logic lives in `domain/overload/OverloadAdvisor.kt`; historical PR flags come from `domain/util/PrRecalculator.kt`; hydration math lives in `domain/util/WaterCalculator.kt`. Android integration entry points are `health/HealthConnectSyncManager.kt`, `hydration/WaterReminderManager.kt`, `widget/AscendWorkoutWidget.kt`, and `tile/AscendQuickTileService.kt`.
@@ -186,10 +195,11 @@ When importing a plan via **AI Routine Builder**, external LLMs are prompted to 
 
 ## Design System
 
-Visual tokens and component guidelines are documented in [DESIGN.md](DESIGN.md) and modeled in Stitch (Project ID `13503682878620758988`):
-- Minimal dark Material 3 palette (`#141218` warm charcoal, `#1D1B20` / `#26232B` tonal containers, `#D0BCFF` soft lavender accent, `#4F378B` plum tonal containers)
-- Optional **Dynamic Color** on Android 12+ (`API 31+`)
-- Tabular figures (`tnum`) across all timers, weights, reps, and analytics
+Visual tokens and component guidelines are documented in [DESIGN.md](DESIGN.md):
+- **Material You** wallpaper-derived color scheme by default on Android 12+ (`API 31+`), with a Material 3 Expressive tonal fallback (`#131318` canvas, `#1D1C23` / `#282730` containers, `#C1C1FF` primary, `#C6C4DD` secondary, `#81C784` readiness/success, `#FFB74D` warning, `#3D3B47` hairline borders; light fallback `#FBF8FF` / `#4A4D8D`)
+- Optional **AMOLED Background** toggle for dark mode (pure `#000000` canvas, `#0A0A0C` surface containers, `#272732` hairline borders) that preserves the active Material You accents
+- Revamped UI: Today Telemetry Strip + UP NEXT hero, compact active header with auto-collapsed exercises and a docked quick-adjust/rest bar, full-screen routine editor, 3-segment Progress with heatmap tooltips and session UNDO, and a tabbed Hydration sheet
+- Accessible `TermInfoButton` `(i)` glossary dialogs and tabular figures (`tnum`) across all timers, weights, reps, and analytics
 
 ---
 

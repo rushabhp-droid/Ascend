@@ -455,6 +455,28 @@ class ProgressAndLibraryViewModel(
         }
     }
 
+    private val _lastDeletedSession = MutableStateFlow<WorkoutSessionWithSets?>(null)
+    val lastDeletedSession: StateFlow<WorkoutSessionWithSets?> = _lastDeletedSession.asStateFlow()
+
+    fun deleteCompletedSessionWithUndo(sessionWithSets: WorkoutSessionWithSets) {
+        _lastDeletedSession.value = sessionWithSets
+        viewModelScope.launch {
+            repository.deleteCompletedSession(sessionWithSets.session.id)
+        }
+    }
+
+    fun undoDeleteCompletedSession() {
+        val snapshot = _lastDeletedSession.value ?: return
+        _lastDeletedSession.value = null
+        viewModelScope.launch {
+            repository.restoreCompletedSession(snapshot)
+        }
+    }
+
+    fun clearDeletedSessionUndo() {
+        _lastDeletedSession.value = null
+    }
+
     fun logBodyMetric(
         weightDisplay: Double?,
         bodyFatPercent: Float?,
@@ -519,10 +541,33 @@ class ProgressAndLibraryViewModel(
         }
     }
 
+    private val _lastDeletedWaterLog = MutableStateFlow<WaterIntakeEntity?>(null)
+    val lastDeletedWaterLog: StateFlow<WaterIntakeEntity?> = _lastDeletedWaterLog.asStateFlow()
+
     fun deleteWaterLog(id: Long) {
         viewModelScope.launch {
             repository.deleteWaterIntake(id)
         }
+    }
+
+    fun deleteWaterLogWithUndo(entry: WaterIntakeEntity) {
+        _lastDeletedWaterLog.value = entry
+        viewModelScope.launch {
+            repository.deleteWaterIntake(entry.id)
+        }
+    }
+
+    fun undoDeleteWaterLog() {
+        val entry = _lastDeletedWaterLog.value ?: return
+        _lastDeletedWaterLog.value = null
+        refreshTodayWaterDate()
+        viewModelScope.launch {
+            repository.logWaterIntake(entry.amountMl, entry.recordedAt)
+        }
+    }
+
+    fun clearDeletedWaterUndo() {
+        _lastDeletedWaterLog.value = null
     }
 
     fun setWaterDailyGoalMl(goalMl: Int) {
@@ -554,6 +599,7 @@ class ProgressAndLibraryViewModel(
     fun setTimerSoundEnabled(enabled: Boolean) = preferences.setTimerSoundEnabled(enabled)
     fun setTimerVibrationEnabled(enabled: Boolean) = preferences.setTimerVibrationEnabled(enabled)
     fun setDynamicColorEnabled(enabled: Boolean) = preferences.setDynamicColorEnabled(enabled)
+    fun setAmoledBackgroundEnabled(enabled: Boolean) = preferences.setAmoledBackgroundEnabled(enabled)
     fun setThemeMode(mode: AppThemeMode) = preferences.setThemeMode(mode)
     fun setHealthConnectAutoSync(enabled: Boolean) = preferences.setHealthConnectAutoSync(enabled)
 

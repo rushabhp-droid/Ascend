@@ -2,10 +2,13 @@ package com.ascend.workout.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,12 +36,19 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +61,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -60,6 +71,7 @@ import com.ascend.workout.R
 import com.ascend.workout.data.local.entity.BodyMetricEntity
 import com.ascend.workout.data.local.entity.WorkoutSessionWithSets
 import com.ascend.workout.domain.analytics.ConsistencySummary
+import com.ascend.workout.domain.analytics.HeatmapDay
 import com.ascend.workout.domain.analytics.MesocycleStatus
 import com.ascend.workout.domain.analytics.MuscleRecoveryStatus
 import com.ascend.workout.domain.analytics.RecoveryLevel
@@ -71,12 +83,14 @@ import com.ascend.workout.ui.components.ChartPoint
 import com.ascend.workout.ui.components.HydrationTrackerCard
 import com.ascend.workout.ui.components.PillBadge
 import com.ascend.workout.ui.components.StatTile
+import com.ascend.workout.ui.components.TermInfoButton
 import com.ascend.workout.ui.components.TrendLineChart
 import com.ascend.workout.ui.viewmodel.BodyStatsSummaryUi
 import com.ascend.workout.ui.viewmodel.ProgressAndLibraryViewModel
 import com.ascend.workout.ui.viewmodel.ProgressOverviewUi
 import com.ascend.workout.ui.viewmodel.SessionHistoryItemUi
 import java.text.SimpleDateFormat
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -90,10 +104,26 @@ fun ProgressScreen(
 ) {
     val bodyStats by viewModel.bodyStatsSummary.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val lastDeletedSession by viewModel.lastDeletedSession.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var inspectedSession by remember { mutableStateOf<WorkoutSessionWithSets?>(null) }
     var showLogBodyDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(lastDeletedSession?.session?.id) {
+        val deleted = lastDeletedSession ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = "Removed ${deleted.session.name}",
+            actionLabel = "UNDO",
+            duration = SnackbarDuration.Long
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.undoDeleteCompletedSession()
+        } else {
+            viewModel.clearDeletedSessionUndo()
+        }
+    }
 
     if (showLogBodyDialog) {
         LogBodyMetricDialog(
@@ -115,92 +145,107 @@ fun ProgressScreen(
                 sessionWithSets = sw,
                 unit = settings.weightUnit,
                 onDelete = {
-                    viewModel.deleteCompletedSession(sw.session.id)
+                    viewModel.deleteCompletedSessionWithUndo(sw)
                     inspectedSession = null
                 }
             )
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Progress",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    Icons.Rounded.Settings,
-                    contentDescription = "Settings",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Progress",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            val segments = remember { listOf("Analytics", "History", "Body Log") }
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                segments.forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = segments.size)
+                    ) {
+                        Text(label, maxLines = 1)
+                    }
+                }
+            }
+
+            when (selectedTab) {
+                0 -> {
+                    val overview by viewModel.progressOverview.collectAsStateWithLifecycle()
+                    AnalyticsTab(
+                        overview = overview,
+                        unit = settings.weightUnit,
+                        onToggleDeload = viewModel::setDeloadModeEnabled,
+                        onResetMesocycle = viewModel::resetMesocycleBlock
+                    )
+                }
+                1 -> {
+                    val sessionSummaries by viewModel.completedSessionSummaries.collectAsStateWithLifecycle()
+                    HistoryTab(
+                        sessionSummaries = sessionSummaries,
+                        unit = settings.weightUnit,
+                        onInspectSession = { inspectedSession = it }
+                    )
+                }
+                else -> {
+                    val bodyMetrics by viewModel.bodyMetrics.collectAsStateWithLifecycle()
+                    val todayWaterMl by viewModel.todayWaterTotalMl.collectAsStateWithLifecycle()
+                    BodyMetricsTab(
+                        bodyStats = bodyStats,
+                        metrics = bodyMetrics,
+                        unit = settings.weightUnit,
+                        todayWaterTotalMl = todayWaterMl,
+                        dailyWaterGoalMl = settings.waterDailyGoalMl,
+                        waterReminderEnabled = settings.waterReminderEnabled,
+                        nextWaterReminderLabel = remember(
+                            settings.waterReminderEnabled,
+                            settings.waterReminderIntervalMinutes,
+                            settings.waterReminderStartHour,
+                            settings.waterReminderEndHour
+                        ) { viewModel.getNextWaterReminderLabel() },
+                        onQuickLogWater = viewModel::logWater,
+                        onOpenWaterCalculator = onOpenWaterCalculator,
+                        onOpenLogDialog = { showLogBodyDialog = true },
+                        onEditPhysiqueProfile = onEditPhysiqueProfile,
+                        onDeleteMetric = viewModel::deleteBodyMetric
+                    )
+                }
             }
         }
 
-        SecondaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.primary
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("Analytics & History") }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("Body Log") }
-            )
-        }
-
-        if (selectedTab == 0) {
-            val overview by viewModel.progressOverview.collectAsStateWithLifecycle()
-            val sessionSummaries by viewModel.completedSessionSummaries.collectAsStateWithLifecycle()
-            AnalyticsAndHistoryTab(
-                bodyStats = bodyStats,
-                overview = overview,
-                sessionSummaries = sessionSummaries,
-                unit = settings.weightUnit,
-                onToggleDeload = viewModel::setDeloadModeEnabled,
-                onResetMesocycle = viewModel::resetMesocycleBlock,
-                onInspectSession = { inspectedSession = it },
-                onEditPhysiqueProfile = onEditPhysiqueProfile
-            )
-        } else {
-            val bodyMetrics by viewModel.bodyMetrics.collectAsStateWithLifecycle()
-            val todayWaterMl by viewModel.todayWaterTotalMl.collectAsStateWithLifecycle()
-            BodyMetricsTab(
-                bodyStats = bodyStats,
-                metrics = bodyMetrics,
-                unit = settings.weightUnit,
-                todayWaterTotalMl = todayWaterMl,
-                dailyWaterGoalMl = settings.waterDailyGoalMl,
-                waterReminderEnabled = settings.waterReminderEnabled,
-                nextWaterReminderLabel = remember(
-                    settings.waterReminderEnabled,
-                    settings.waterReminderIntervalMinutes,
-                    settings.waterReminderStartHour,
-                    settings.waterReminderEndHour
-                ) { viewModel.getNextWaterReminderLabel() },
-                onQuickLogWater = viewModel::logWater,
-                onOpenWaterCalculator = onOpenWaterCalculator,
-                onOpenLogDialog = { showLogBodyDialog = true },
-                onEditPhysiqueProfile = onEditPhysiqueProfile,
-                onDeleteMetric = viewModel::deleteBodyMetric
-            )
-        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(12.dp)
+        )
     }
 }
 
@@ -285,11 +330,20 @@ private fun BodyStatsSummaryCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "BMI",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        "BMI",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TermInfoButton(
+                        term = "BMI & Est. BMR",
+                        explanation = "BMI (Body Mass Index) estimates weight relative to height. Est. BMR (Basal Metabolic Rate) uses the Mifflin-St Jeor equation to estimate calories burned at complete rest each day."
+                    )
+                }
                 Text(
                     text = stats.bmi?.let {
                         "${"%.1f".format(it)} (${stats.bmiCategory ?: ""})"
@@ -315,18 +369,12 @@ private fun BodyStatsSummaryCard(
 }
 
 @Composable
-private fun AnalyticsAndHistoryTab(
-    bodyStats: BodyStatsSummaryUi,
+private fun AnalyticsTab(
     overview: ProgressOverviewUi,
-    sessionSummaries: List<SessionHistoryItemUi>,
     unit: WeightUnit,
     onToggleDeload: (Boolean) -> Unit,
-    onResetMesocycle: () -> Unit,
-    onInspectSession: (WorkoutSessionWithSets) -> Unit,
-    onEditPhysiqueProfile: () -> Unit
+    onResetMesocycle: () -> Unit
 ) {
-    val dateFormatter = remember { SimpleDateFormat("EEE, MMM d • h:mm a", Locale.US) }
-
     val activeRecovery = remember(overview.muscleReadiness) {
         overview.muscleReadiness.filter { it.hoursSinceLastTrained != null }.sortedBy { it.readinessPercent }
     }
@@ -335,14 +383,6 @@ private fun AnalyticsAndHistoryTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "body_stats", contentType = "body_stats") {
-            BodyStatsSummaryCard(
-                stats = bodyStats,
-                unit = unit,
-                onEditProfile = onEditPhysiqueProfile
-            )
-        }
-
         item(key = "workout_totals", contentType = "workout_totals") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile(
@@ -362,7 +402,16 @@ private fun AnalyticsAndHistoryTab(
         if (overview.totalPrs > 0) {
             item(key = "pr_breakdown", contentType = "pr_breakdown") {
                 AscendCard {
-                    Text("PR Breakdown", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("PR Breakdown", style = MaterialTheme.typography.titleMedium)
+                        TermInfoButton(
+                            term = "PR Types (1RM, Rep, Volume)",
+                            explanation = "1RM/Peak marks your highest estimated one-rep max (or best hold/distance). Rep PR marks your highest reps at a weight; Vol PR marks highest single-set tonnage."
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -397,7 +446,16 @@ private fun AnalyticsAndHistoryTab(
         }
 
         item(key = "consistency", contentType = "consistency") {
-            ConsistencyHeatmapCard(consistency = overview.consistency)
+            ConsistencyHeatmapCard(
+                consistency = overview.consistency,
+                unit = unit
+            )
+        }
+
+        if (activeRecovery.isNotEmpty()) {
+            item(key = "readiness", contentType = "readiness") {
+                MuscleReadinessCard(statuses = activeRecovery)
+            }
         }
 
         item(key = "mesocycle", contentType = "mesocycle") {
@@ -463,21 +521,22 @@ private fun AnalyticsAndHistoryTab(
                 }
             }
         }
+    }
+}
 
-        if (activeRecovery.isNotEmpty()) {
-            item(key = "readiness", contentType = "readiness") {
-                MuscleReadinessCard(statuses = activeRecovery)
-            }
-        }
+@Composable
+private fun HistoryTab(
+    sessionSummaries: List<SessionHistoryItemUi>,
+    unit: WeightUnit,
+    onInspectSession: (WorkoutSessionWithSets) -> Unit
+) {
+    val dateFormatter = remember { SimpleDateFormat("EEE, MMM d • h:mm a", Locale.US) }
 
-        item(key = "history_heading", contentType = "history_heading") {
-            Text(
-                text = "Workout History",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         if (sessionSummaries.isEmpty()) {
             item(key = "empty_history", contentType = "empty_history") {
                 AscendCard {
@@ -891,9 +950,25 @@ private fun LogBodyMetricDialog(
 }
 
 @Composable
-private fun ConsistencyHeatmapCard(consistency: ConsistencySummary) {
+private fun ConsistencyHeatmapCard(
+    consistency: ConsistencySummary,
+    unit: WeightUnit
+) {
     val weekProgress = (consistency.workoutsThisWeek.toFloat() / consistency.weeklyGoal.toFloat())
         .coerceIn(0f, 1f)
+    val monthFmt = remember { DateTimeFormatter.ofPattern("MMM", Locale.US) }
+    val dayFmt = remember { DateTimeFormatter.ofPattern("MMM d", Locale.US) }
+    val monthLabels = remember(consistency.heatmapWeeks) {
+        val weeks = consistency.heatmapWeeks
+        if (weeks.isEmpty()) {
+            emptyList()
+        } else {
+            val indices = listOf(0, weeks.size / 2, weeks.lastIndex).distinct()
+            indices.mapNotNull { idx -> weeks.getOrNull(idx)?.firstOrNull()?.date?.format(monthFmt) }
+        }
+    }
+    var inspectedDay by remember(consistency.heatmapWeeks) { mutableStateOf<HeatmapDay?>(null) }
+
     AscendCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -933,7 +1008,24 @@ private fun ConsistencyHeatmapCard(consistency: ConsistencySummary) {
             color = MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
         )
-        Spacer(Modifier.height(12.dp))
+        if (monthLabels.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 22.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                monthLabels.forEach { month ->
+                    Text(
+                        text = month,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -964,6 +1056,18 @@ private fun ConsistencyHeatmapCard(consistency: ConsistencySummary) {
                 modifier = Modifier
                     .weight(1f)
                     .height(122.dp)
+                    .pointerInput(weeks) {
+                        detectTapGestures { offset ->
+                            if (weeks.isEmpty() || size.width <= 0 || size.height <= 0) return@detectTapGestures
+                            val weekIdx = ((offset.x / size.width.toFloat()) * weeks.size)
+                                .toInt()
+                                .coerceIn(0, weeks.lastIndex)
+                            val dayIdx = ((offset.y / size.height.toFloat()) * 7)
+                                .toInt()
+                                .coerceIn(0, 6)
+                            inspectedDay = weeks[weekIdx].getOrNull(dayIdx)
+                        }
+                    }
                     .drawWithCache {
                         val cellPx = 14.dp.toPx()
                         val gapPx = 4.dp.toPx()
@@ -995,6 +1099,60 @@ private fun ConsistencyHeatmapCard(consistency: ConsistencySummary) {
                     }
             )
         }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val selected = inspectedDay
+            if (selected != null) {
+                PillBadge(
+                    text = if (selected.workoutCount > 0) {
+                        "${selected.date.format(dayFmt)}: ${WorkoutMath.formatWeight(selected.totalVolumeKg, unit)}"
+                    } else {
+                        "${selected.date.format(dayFmt)}: Rest day"
+                    },
+                    backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            } else {
+                Text(
+                    text = "Tap any day for volume",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            val legendColors = listOf(
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                MaterialTheme.colorScheme.primary
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    "Less",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                legendColors.forEach { swatch ->
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(swatch)
+                    )
+                }
+                Text(
+                    "More",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
@@ -1011,7 +1169,16 @@ private fun MesocycleStatusCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                Text("Mesocycle & Deload", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text("Mesocycle & Deload", style = MaterialTheme.typography.titleMedium)
+                    TermInfoButton(
+                        term = "Mesocycle & Deload",
+                        explanation = "A Mesocycle tracks weeks inside a progressive training block. Deload reduces recommended weights to ~75% and reps to ~70% to dissipate fatigue."
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = status.summaryText,
@@ -1050,11 +1217,35 @@ private fun MesocycleStatusCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MuscleReadinessCard(statuses: List<MuscleRecoveryStatus>) {
     AscendCard {
         Text("Muscle Readiness", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            statuses.take(6).forEach { st ->
+                val bg = when (st.level) {
+                    RecoveryLevel.READY -> MaterialTheme.colorScheme.tertiaryContainer
+                    RecoveryLevel.RECOVERING -> MaterialTheme.colorScheme.secondaryContainer
+                    RecoveryLevel.FATIGUED -> MaterialTheme.colorScheme.errorContainer
+                }
+                val fg = when (st.level) {
+                    RecoveryLevel.READY -> MaterialTheme.colorScheme.onTertiaryContainer
+                    RecoveryLevel.RECOVERING -> MaterialTheme.colorScheme.onSecondaryContainer
+                    RecoveryLevel.FATIGUED -> MaterialTheme.colorScheme.onErrorContainer
+                }
+                PillBadge(
+                    text = "${st.muscleGroup.displayName}: ${st.level.label}",
+                    backgroundColor = bg,
+                    contentColor = fg
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         statuses.forEach { st ->
             val barColor = when (st.level) {
                 RecoveryLevel.READY -> MaterialTheme.colorScheme.primary

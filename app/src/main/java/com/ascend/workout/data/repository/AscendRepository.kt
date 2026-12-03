@@ -765,6 +765,24 @@ class AscendRepository(private val db: AscendDatabase) {
         }
     }
 
+    /**
+     * Re-inserts a previously deleted completed session snapshot and recalculates
+     * personal records across every exercise in that session.
+     */
+    suspend fun restoreCompletedSession(snapshot: WorkoutSessionWithSets): Long = db.withTransaction {
+        val newSessionId = workoutDao.insertSession(snapshot.session.copy(id = 0L))
+        if (snapshot.sets.isNotEmpty()) {
+            val copiedSets = snapshot.sets.map { item ->
+                item.set.copy(id = 0L, sessionId = newSessionId)
+            }
+            workoutDao.insertSets(copiedSets)
+            snapshot.sets.map { it.exercise.id }.distinct().forEach { exId ->
+                recalculatePrFlagsForExerciseLocked(exId)
+            }
+        }
+        newSessionId
+    }
+
     private suspend fun recalculatePrFlagsForExerciseLocked(exerciseId: Long) {
         val exercise = exerciseDao.getById(exerciseId) ?: return
         val latestBodyWeightKg = bodyMetricDao.getLatestWeightKg()

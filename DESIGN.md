@@ -1,40 +1,65 @@
-# Design System: Ascend — Minimal Material 3 Gym Tracker
-**Project ID:** `13503682878620758988`
+# Design System: Ascend — Material You Gym Tracker
 
 ## 1. Visual Theme & Atmosphere
-Quiet, focused, utilitarian Material 3 dark interface inspired by modern Android Material You utilities. The atmosphere favors warm obsidian charcoal surfaces, soft tonal elevation layers, pill-shaped active indicators, and clean filled rectangular inputs over harsh neon accents or heavy drop shadows. Built for distraction-free gym logging and quick one-handed navigation.
+Ascend is a dark-first, distraction-free Material 3 interface for gym logging. The default appearance on Android 12+ (API 31+) follows **Material You**: the wallpaper-derived dynamic color scheme is enabled by default (`dynamicColorEnabled = true`) and refreshes when wallpaper colors change. System, Light, and Dark overrides remain available in Settings.
 
-Ascend follows the system appearance by default. Settings offers Light and Dark overrides and optional wallpaper-derived colors on Android 12 and later. The [README gallery](README.md#screenshots) shows the app with starter data.
+When dynamic color is unavailable (older Android versions) or turned off, Ascend falls back to a Material 3 Expressive tonal palette: warm near-black `#131318` canvas, layered `#1D1C23` / `#282730` surface containers, soft lavender `#C1C1FF` primary actions, muted `#C6C4DD` secondary roles, and green `#81C784` for tertiary/readiness cues. A matching light fallback uses a `#FBF8FF` canvas with `#4A4D8D` primary. Accents are calm, never neon, and elevation comes from subtle tonal steps and hairline borders rather than heavy shadows.
 
-## 2. Dark Color Palette & Roles
-* **Warm Charcoal Canvas (`#141218`)**: Primary scaffold and app background.
-* **Tonal Surface (`#1D1B20`)**: Bottom navigation bar, modal sheets, and base card surfaces.
-* **Elevated Container (`#26232B`)**: Filled input fields, filter chips, and nested exercise cards.
-* **Highest Surface Container (`#2F2B35`)**: Interactive set rows and focused input pills.
-* **Soft Lavender Primary (`#D0BCFF`)**: Primary buttons, active tab highlights, and key workout metrics (`onPrimary`: `#381E72`).
-* **Muted Plum Container (`#4F378B`)**: Tonal action buttons, active navigation pills, and primary badges (`onPrimaryContainer`: `#EADDFF`).
-* **Lilac Grey Secondary (`#CCC2DC`)**: Secondary badges, rest timer progress, and subtle chart accents (`secondaryContainer`: `#4A4458`).
-* **Dusty Rose Tertiary (`#EFB8C8`)**: PR highlights and milestone accents.
-* **Crisp Alabaster Text (`#E6E0E9`)**: Primary headings and exercise titles.
-* **Muted Ash Text (`#CAC4D0`)**: Secondary metadata, set prescriptions, and hints.
-* **Subtle Divider Outline (`#49454F`)**: Hairline 1dp borders on outlined chips and resting cards.
+An opt-in **AMOLED Background** toggle in Settings (`amoledBackgroundEnabled`, off by default) switches dark-mode surfaces to pure black while preserving the active Material You accent colors. The [README gallery](README.md#screenshots) shows the app with starter data.
+
+## 2. Color Palette & Roles
+
+### Material You (default, Android 12+)
+* **Dynamic Primary / Secondary / Tertiary**: Derived from the device wallpaper via `dynamicDarkColorScheme` / `dynamicLightColorScheme`; used for buttons, active navigation and segmented controls, progress, readiness, and selected states.
+* **Dynamic Surface Containers**: `surfaceContainer` / `surfaceContainerHigh` step the card and sheet layers above the dynamic background.
+* **Live Updates**: Wallpaper color changes are observed on resume and through `OnColorsChangedListener`, so the palette stays in sync without a restart.
+
+### Material 3 Expressive Fallback Palette
+* **Canvas (`#131318`)**: App background and lowest surface layer.
+* **Surface Container (`#1D1C23`)**: Cards, bottom navigation, and modal sheet surfaces.
+* **High Surface Container (`#282730`)**: Hero cards, focused inputs, and contrast tiles.
+* **Hairline Border (`#3D3B47`)**: 1dp outlines on cards and chips (`outlineVariant`).
+* **Primary (`#C1C1FF`)**: Primary CTAs, active indicators, and key workout metrics.
+* **Secondary (`#C6C4DD`)**: Secondary labels, hydration quick-log chips, and quiet accents.
+* **Tertiary / Readiness (`#81C784`)**: Success and `Ready` readiness states.
+* **Warning (`#FFB74D`)**: Attention and `Recovering` states; error roles remain in the Material 3 error family.
+* **Light Fallback**: `#FBF8FF` background/surface with `#4A4D8D` primary.
+
+### Optional AMOLED Background (dark mode only)
+* **Pure Black (`#000000`)**: Background, surface, and lowest container.
+* **Near-Black Containers (`#0A0A0C`)**: `surfaceContainer`, with `#050507` / `#141418` / `#1D1D24` surrounding steps.
+* **Hairline Border (`#272732`)**: Replaces the dark `outlineVariant` while keeping Material You primary, secondary, tertiary, and error accents unchanged.
 
 ## 3. Typography Rules
-Clean sans-serif hierarchy (`Roboto Flex` / `Inter`) with strong weight contrast between screen titles (`24sp`–`26sp` SemiBold) and compact metadata (`12sp` Medium). All numeric timers, weights, reps, and volume counters use tabular figures (`tnum`) to prevent layout jitter.
+Clean sans-serif hierarchy (`Roboto Flex` / `Inter` fallback) with strong weight contrast between screen titles (`24sp` SemiBold), section titles (`20sp`), and compact metadata (`12sp` Medium). All timers, weights, reps, distances, counters, and numeric inputs use tabular figures (`fontFeatureSettings = "tnum"`) to prevent layout jitter. `CompactIntegerField` keeps small numeric values centered and readable in tight grids.
 
 ## 4. Component Stylings
-* **Buttons:** Pill-shaped tonal containers (`#4F378B` / `#D0BCFF`) with generous horizontal padding and compact icons.
-* **Cards/Containers:** Softly rounded rectangles (`16dp` corner radius) using tonal surface stepping (`#1D1B20` on `#141218`) with minimal or hairline (`#49454F`) borders and zero heavy shadows.
-* **Inputs/Forms:** Filled rectangular boxes (`#26232B`) with top-aligned labels and subtle rounded corners (`12dp`), matching native Material 3 filled fields.
-* **Filter Chips & Navigation:** Compact outlined pill chips (`8dp`–`999dp` radius) in horizontal scroll rows; Material 3 `NavigationBar` with pill active indicator.
+* **Buttons:** Pill-shaped `Button` CTAs using the active primary role, tonal `secondaryContainer` chips for quick actions, compact icons, and thumb-friendly padding.
+* **Cards/Containers:** Rounded (`16dp`) `AscendCard` surfaces using the theme's container steps and hairline borders; the UP NEXT hero uses a primary-tinted border.
+* **Inputs/Forms:** Filled and outlined rounded containers (`12dp`) on elevated surface containers; numeric fields use `CompactIntegerField` with tabular figures.
+* **Chips & Navigation:** Compact pill chips for filters, readiness states, and segmented controls; Material 3 `NavigationBar` for Workout / Routines / Exercises / Progress with themed active indicators.
+* **Glossary Help:** `TermInfoButton` renders an accessible `(i)` affordance and a dialog explanation for advanced terms (for example, mesocycle, deload, EMOM, circuit, AMOLED Background, and PR types) without leaving the current flow.
 
 ## 5. Layout Principles
-Generous `16dp` outer screen margins, `12dp` vertical card rhythm, clean single-row headers with right-aligned icon actions, and bottom sheets for secondary configuration and inspection flows.
+Use `16dp` outer screen margins and a `14dp` vertical card rhythm. Prefer stable-keyed lazy lists, two-line compact headers during active logging, and bottom sheets for secondary configuration and inspection. The phone's thumb zone is reserved for the docked set controls and the isolated rest-timer banner. Routine editing uses a dedicated full-screen route instead of a cramped sheet.
 
-## 6. Active workout and analytics controls
+## 6. Revamped Screens
 
-The session header keeps the interval timer, rest timer and Finish action within reach while logging. The idle dashboard places routine start cards above an optional **Mesocycle & Readiness** card: a deload filter chip/switch, a block-reset text action, and a horizontally scrolling row of `Ready` / `Recovering` / `Needs Rest` readiness pills using primary, secondary, and error containers.
+### Workout home
+The idle dashboard opens with a **Today Telemetry Strip**: weekly workouts against the profile goal with a progress bar, today's hydration with a one-tap quick-log chip, and the current mesocycle block/deload status. Below it, a prominent **UP NEXT** hero card previews the next routine (split tag, exercise count, and first movements) with a full-width **Start Workout** action, followed by readiness, mesocycle, and remaining routine cards.
 
-Each exercise card groups its set rows under a tracking-type header. Weight-and-reps cards use `KG`/`LBS` × `REPS` with RPE and keep plate calculation, warm-ups, and drop sets. Timed/isometric cards use optional load plus `SEC` and expose a hold-timer icon. Cardio cards use `KM`/`MI` plus `MIN`. An overflow menu groups Swap Exercise, Move Up/Down, Add/Edit Cue Note, Plate Calculator & Warm-up (weight-and-reps only), and Remove Exercise; saved cue notes render inline above the rows. Composite PR badges join `1RM` (or `PR` for timed/cardio peaks), `REP`, and `VOL` with a middot separator.
+During a session, a compact two-line header keeps the interval timer, rest timer, and Finish action within reach while maximizing set-row space. Exercise cards are tracking-type aware: `WEIGHT_REPS` shows `KG`/`LBS` × `REPS` with RPE plus plate, warm-up, and drop-set tools; `TIMED` shows optional load plus `SEC` with a hold timer; `CARDIO` shows `KM`/`MI` plus `MIN`. Completed exercises auto-collapse unless expanded. A bottom-docked thumb bar nudges the focused or next pending set by ±weight / ±rep (or ±5s / ±1min for timed sets) and offers complete/undo; the docked `RestTimerBanner` shows the elapsed-realtime countdown separately so both stay reachable without covering the set rows.
 
-The finish dialog offers an opt-in template-sync checkbox only when the live structure differs from the source routine. Progress uses the same tonal primitives for the 12-week consistency heatmap (primary alpha steps), weekly-goal progress bar, mesocycle switch, and readiness bars. The Glance widget keeps a compact `Log Set ✓` / `Open` button pair for active sessions; its pre-render placeholder uses the resource-backed, localizable `Tap to train` hint from `@string/widget_placeholder_subtitle`.
+Exercise overflow menus group Swap Exercise, Move Up/Down, Add/Edit Cue Note, Plate Calculator & Warm-up (weight-and-reps only), and Remove Exercise; saved cue notes render inline above the rows. Composite PR badges join `1RM` (or `PR` for timed/cardio peaks), `REP`, and `VOL` with a middot separator. The finish dialog offers an opt-in template-sync checkbox only when the live structure differs from the source routine.
+
+### Routines and full-screen editor
+Routine templates are managed from the Routines tab, with template creation/editing moved to a full-screen `RoutineEditorScreen` (`routine_editor?routineId={routineId}`). Its 2×2 control grid uses `CompactIntegerField` for sets, rep min/max, and rest so multi-digit values never overflow. Superset groups, drop sets, and interval settings remain available with glossary help.
+
+### Progress
+Progress uses a 3-segment **Analytics | History | Body Log** switcher. Analytics keeps the 12-week consistency heatmap, weekly-goal progress bar, mesocycle switch, and readiness bars, now with month headers, an intensity legend, and a tap tooltip that reports the selected day's volume. History inspects timed holds and cardio distance/time; deleting a completed session is non-destructive and surfaced through an **UNDO** snackbar. Body Log continues to host weight, body-fat, circumference, and hydration tracking.
+
+### Hydration and help
+The water calculator and reminder sheet is tabbed: **Log & Today** for quick/manual logging and today's entries, **Goal & Reminders** for the daily goal, reminder interval, and daytime window. The Workout water-drop icon and Progress → Body Log open the same sheet; deleted entries expose undo hooks. Accessible `TermInfoButton` dialogs explain advanced fitness and app terms throughout these screens.
+
+## 7. Widget and shortcut surfaces
+The Glance widget keeps a compact `Log Set ✓` / `Open` button pair for active sessions and follows the active Material You theme; its pre-render placeholder uses the resource-backed, localizable `Tap to train` hint from `@string/widget_placeholder_subtitle`. With App Lock on, widget and tile details are hidden and the AMOLED/theme choice never affects lock behavior.

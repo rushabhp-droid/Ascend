@@ -53,10 +53,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.ascend.workout.di.AppContainer
 import com.ascend.workout.tile.AscendQuickTileService
 import com.ascend.workout.ui.components.WaterCalculatorAndReminderSheetContent
@@ -65,6 +67,7 @@ import com.ascend.workout.ui.screens.AppLockScreen
 import com.ascend.workout.ui.screens.ExercisesScreen
 import com.ascend.workout.ui.screens.PhysiqueSetupScreen
 import com.ascend.workout.ui.screens.ProgressScreen
+import com.ascend.workout.ui.screens.RoutineEditorScreen
 import com.ascend.workout.ui.screens.RoutinesScreen
 import com.ascend.workout.ui.screens.SettingsSheetContent
 import com.ascend.workout.ui.screens.WorkoutScreen
@@ -94,6 +97,9 @@ private val TOP_TAB_ROUTES = TOP_TABS.mapTo(HashSet()) { it.route }
 private const val ROUTE_AI_WIZARD = "ai_wizard"
 private const val ROUTE_ONBOARDING = "onboarding_setup"
 private const val ROUTE_PROFILE_EDIT = "profile_edit"
+private const val ROUTE_ROUTINE_EDITOR = "routine_editor?routineId={routineId}"
+private fun routineEditorRoute(routineId: Long?): String =
+    "routine_editor?routineId=${routineId ?: -1L}"
 
 private const val STATE_PENDING_ACTION = "pending_launch_action"
 private const val STATE_PENDING_ROUTINE = "pending_launch_routine"
@@ -167,7 +173,8 @@ class MainActivity : FragmentActivity() {
 
             AscendTheme(
                 themeMode = settings.themeMode,
-                dynamicColor = settings.dynamicColorEnabled
+                dynamicColor = settings.dynamicColorEnabled,
+                amoledBackground = settings.amoledBackgroundEnabled
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val savedContent = rememberSaveableStateHolder()
@@ -333,6 +340,7 @@ private fun AscendRootApp(
         val waterSettings by progressVm.settings.collectAsStateWithLifecycle()
         val waterTotalMl by progressVm.todayWaterTotalMl.collectAsStateWithLifecycle()
         val waterLogs by progressVm.todayWaterLogs.collectAsStateWithLifecycle()
+        val lastDeletedWaterLog by progressVm.lastDeletedWaterLog.collectAsStateWithLifecycle()
         val bodyStats by progressVm.bodyStatsSummary.collectAsStateWithLifecycle()
         val profile by progressVm.profile.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) {
@@ -340,7 +348,10 @@ private fun AscendRootApp(
         }
         val waterSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { showWaterCalculator = false },
+            onDismissRequest = {
+                progressVm.clearDeletedWaterUndo()
+                showWaterCalculator = false
+            },
             sheetState = waterSheetState,
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ) {
@@ -354,7 +365,10 @@ private fun AscendRootApp(
                 onApplyGoalMl = progressVm::setWaterDailyGoalMl,
                 onUpdateReminder = progressVm::setWaterReminderConfig,
                 onLogWaterMl = progressVm::logWater,
-                onDeleteWaterLog = progressVm::deleteWaterLog
+                onDeleteWaterLog = progressVm::deleteWaterLog,
+                lastDeletedLog = lastDeletedWaterLog,
+                onDeleteWaterLogWithUndo = progressVm::deleteWaterLogWithUndo,
+                onUndoDeleteWaterLog = progressVm::undoDeleteWaterLog
             )
         }
     }
@@ -438,7 +452,26 @@ private fun AscendRootApp(
                             restoreState = true
                         }
                     },
-                    onOpenAiWizard = { navController.navigate(ROUTE_AI_WIZARD) }
+                    onOpenAiWizard = { navController.navigate(ROUTE_AI_WIZARD) },
+                    onOpenRoutineEditor = { routineId ->
+                        navController.navigate(routineEditorRoute(routineId))
+                    }
+                )
+            }
+            composable(
+                route = ROUTE_ROUTINE_EDITOR,
+                arguments = listOf(
+                    navArgument("routineId") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    }
+                )
+            ) { entry ->
+                val routineId = entry.arguments?.getLong("routineId")?.takeIf { it > 0L }
+                RoutineEditorScreen(
+                    routineId = routineId,
+                    viewModel = routinesVm,
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable(TopTab.Exercises.route) {

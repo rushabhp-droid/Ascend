@@ -24,6 +24,7 @@ import com.ascend.workout.domain.model.SetType
 import com.ascend.workout.domain.model.TimerMode
 import com.ascend.workout.domain.overload.OverloadAdvisor
 import com.ascend.workout.domain.overload.OverloadSuggestion
+import com.ascend.workout.domain.model.WeightUnit
 import com.ascend.workout.domain.util.RoutineSorter
 import com.ascend.workout.domain.util.WarmupGenerator
 import com.ascend.workout.domain.util.WarmupSetPlan
@@ -34,6 +35,7 @@ import com.ascend.workout.timer.RestTimerState
 import com.ascend.workout.timer.WorkoutTimerManager
 import com.ascend.workout.widget.AscendWorkoutWidget
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -44,11 +46,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import java.time.DayOfWeek
 import java.util.concurrent.ConcurrentHashMap
 
 data class ExerciseGroupUi(
@@ -73,6 +81,15 @@ data class FinishedWorkoutSummary(
     val totalVolumeKg: Double,
     val completedSets: Int,
     val prCount: Int
+)
+
+data class HomeTelemetryUi(
+    val workoutsThisWeek: Int = 0,
+    val weeklyGoal: Int = 4,
+    val todayWaterMl: Int = 0,
+    val waterGoalMl: Int = 2750,
+    val unit: WeightUnit = WeightUnit.KG,
+    val upNextRoutineId: Long? = null
 )
 
 private data class PendingSetUpdate(
@@ -154,6 +171,48 @@ class WorkoutViewModel(
 
     private val completedSessionsFlow = repository.observeCompletedSessions()
         .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val todayWaterTotalFlow = MutableStateFlow(LocalDate.now())
+        .flatMapLatest { day ->
+            val zone = ZoneId.systemDefault()
+            val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            repository.observeWaterIntakeForRange(start, end)
+        }
+        .map { logs -> logs.sumOf { it.amountMl } }
+        .distinctUntilChanged()
+
+    val homeTelemetry: StateFlow<HomeTelemetryUi> = combine(
+        completedSessionsFlow,
+        todayWaterTotalFlow,
+        routines,
+        settings.map { Triple(it.weightUnit, it.waterDailyGoalMl, it.defaultRestSeconds) }.distinctUntilChanged(),
+        preferences.profile.map { it.daysPerWeek }.distinctUntilChanged()
+    ) { sessions, waterMl, routineList, (unit, waterGoalMl, _), weeklyGoal ->
+        val zone = ZoneId.systemDefault()
+        val weekStartMonday = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val workoutsThisWeek = sessions.count { sw ->
+            !Instant.ofEpochMilli(sw.session.startedAt).atZone(zone).toLocalDate().isBefore(weekStartMonday)
+        }
+        val lastRoutineId = sessions.firstOrNull { it.session.routineId != null }?.session?.routineId
+        val upNextId = if (routineList.isEmpty()) {
+            null
+        } else {
+            val lastIdx = lastRoutineId?.let { id -> routineList.indexOfFirst { it.routine.id == id } } ?: -1
+            if (lastIdx >= 0) routineList[(lastIdx + 1) % routineList.size].routine.id
+            else routineList.first().routine.id
+        }
+        HomeTelemetryUi(
+            workoutsThisWeek = workoutsThisWeek,
+            weeklyGoal = weeklyGoal.coerceIn(1, 7),
+            todayWaterMl = waterMl,
+            waterGoalMl = waterGoalMl,
+            unit = unit,
+            upNextRoutineId = upNextId
+        )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeTelemetryUi())
 
     val muscleReadiness: StateFlow<List<MuscleRecoveryStatus>> = completedSessionsFlow
         .map { TrainingAnalytics.computeMuscleReadiness(it) }
@@ -614,6 +673,49 @@ class WorkoutViewModel(
 
     fun dismissSummary() {
         _lastSummary.value = null
+    }
+
+    fun quickLogWater(amountMl: Int) {
+        viewModelScope.launch {
+            repository.logWaterIntake(amountMl)
+        }
+    }
+
+    fun nudgeSetValues(
+        set: WorkoutSetEntity,
+        exercise: ExerciseEntity,
+        weightDeltaDisplay: Double,
+        repsDelta: Int
+    ) {
+        val unit = settings.value.weightUnit
+        val latest = pendingUpdates[set.id]
+        val baseWeightKg = latest?.weightKg ?: set.weightKg
+        val baseReps = latest?.reps ?: set.reps
+        val baseRpe = latest?.rpe ?: set.rpe
+        val baseType = latest?.setType ?: if (set.isWarmup && set.setType == SetType.WORKING) SetType.WARMUP else set.setType
+        val baseDur = latest?.durationSeconds ?: set.durationSeconds
+        val baseDist = latest?.distanceMeters ?: set.distanceMeters
+
+        val newDisplayWeight = if (weightDeltaDisplay != 0.0) {
+            (WorkoutMath.toDisplayWeight(baseWeightKg, unit) + weightDeltaDisplay).coerceAtLeast(0.0)
+        } else {
+            WorkoutMath.toDisplayWeight(baseWeightKg, unit)
+        }
+        when (exercise.trackingType) {
+            ExerciseTrackingType.WEIGHT_REPS -> {
+                val newReps = (baseReps + repsDelta).coerceIn(0, 999)
+                updateSet(set, newDisplayWeight, newReps, baseRpe, baseType, baseDur, null)
+            }
+            ExerciseTrackingType.TIMED -> {
+                val newDur = ((baseDur ?: 0) + repsDelta * 5).coerceIn(0, 3600)
+                updateSet(set, newDisplayWeight, baseReps, baseRpe, baseType, newDur, null)
+            }
+            ExerciseTrackingType.CARDIO -> {
+                val displayDist = ((baseDist ?: 0.0).let { WorkoutMath.toDisplayDistance(it, unit) } + weightDeltaDisplay * 0.1).coerceAtLeast(0.0)
+                val newDur = ((baseDur ?: 0) + repsDelta * 60).coerceIn(0, 36000)
+                updateSet(set, 0.0, baseReps, baseRpe, baseType, newDur, displayDist)
+            }
+        }
     }
 
     fun startRestTimer(seconds: Int, label: String = "") = timerManager.start(seconds, label)

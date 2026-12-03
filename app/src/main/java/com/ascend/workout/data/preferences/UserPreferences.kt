@@ -20,7 +20,8 @@ data class AppSettings(
     val timerSoundEnabled: Boolean = true,
     val timerVibrationEnabled: Boolean = true,
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val dynamicColorEnabled: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    val dynamicColorEnabled: Boolean = true,
+    val amoledBackgroundEnabled: Boolean = false,
     val appLockEnabled: Boolean = false,
     val biometricLockEnabled: Boolean = true,
     val hasBackupPin: Boolean = false,
@@ -76,10 +77,8 @@ class UserPreferences(context: Context) {
         val rest = prefs.getInt(KEY_DEFAULT_REST, 90).coerceIn(15, 600)
         val sound = prefs.getBoolean(KEY_SOUND, true)
         val vibration = prefs.getBoolean(KEY_VIBRATION, true)
-        val dynamicColor = prefs.getBoolean(
-            KEY_DYNAMIC_COLOR,
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        )
+        val dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, true)
+        val amoledBackground = prefs.getBoolean(KEY_AMOLED_BACKGROUND, false)
         val themeModeName = prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.name)
         val themeMode = AppThemeMode.entries.firstOrNull { it.name == themeModeName } ?: AppThemeMode.SYSTEM
         val lockSecrets = lockStore.read()
@@ -105,6 +104,7 @@ class UserPreferences(context: Context) {
             timerVibrationEnabled = vibration,
             themeMode = themeMode,
             dynamicColorEnabled = dynamicColor,
+            amoledBackgroundEnabled = amoledBackground,
             appLockEnabled = lockEnabled,
             biometricLockEnabled = biometricEnabled,
             hasBackupPin = hasPin,
@@ -190,6 +190,11 @@ class UserPreferences(context: Context) {
     fun setDynamicColorEnabled(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_DYNAMIC_COLOR, enabled) }
         _settings.update { it.copy(dynamicColorEnabled = enabled) }
+    }
+
+    fun setAmoledBackgroundEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_AMOLED_BACKGROUND, enabled) }
+        _settings.update { it.copy(amoledBackgroundEnabled = enabled) }
     }
 
     fun setThemeMode(mode: AppThemeMode) {
@@ -401,6 +406,7 @@ class UserPreferences(context: Context) {
         private const val KEY_SOUND = "timer_sound_enabled"
         private const val KEY_VIBRATION = "timer_vibration_enabled"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color_enabled"
+        private const val KEY_AMOLED_BACKGROUND = "amoled_background_enabled"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_LOCK_ENABLED = "app_lock_enabled"
         private const val KEY_LOCK_BIOMETRIC = "app_lock_biometric"
