@@ -3,27 +3,27 @@
 ## 1. Visual Theme & Atmosphere
 Ascend is a dark-first, distraction-free Material 3 interface for gym logging. The default appearance on Android 12+ (API 31+) follows **Material You**: the wallpaper-derived dynamic color scheme is enabled by default (`dynamicColorEnabled = true`) and refreshes when wallpaper colors change. System, Light, and Dark overrides remain available in Settings.
 
-When dynamic color is unavailable (older Android versions) or turned off, Ascend falls back to a Material 3 Expressive tonal palette: warm near-black `#131318` canvas, layered `#1D1C23` / `#282730` surface containers, soft lavender `#C1C1FF` primary actions, muted `#C6C4DD` secondary roles, and green `#81C784` for tertiary/readiness cues. A matching light fallback uses a `#FBF8FF` canvas with `#4A4D8D` primary. Accents are calm, never neon, and elevation comes from subtle tonal steps and hairline borders rather than heavy shadows.
+When dynamic color is unavailable (older Android versions) or turned off, Ascend falls back to a cool-blue Material 3 Expressive tonal palette: deep slate `#0F131A` canvas, layered `#191F29` / `#232B38` surface containers, luminous sky-blue `#8EC5FF` primary actions, muted `#B7C9DF` secondary roles, and emerald `#7FD49B` for tertiary/readiness cues. A matching light fallback uses a `#F8FAFF` canvas with `#155FA0` primary. Accents are calm, never neon, and elevation comes from subtle tonal steps and hairline borders rather than heavy shadows.
 
 An opt-in **AMOLED Background** dark overlay in Settings (`amoledBackgroundEnabled`, off by default) switches dark-mode surfaces to pure black while preserving the active Material You accent colors. The [README gallery](README.md#screenshots) shows the app with starter data.
 
 ## 2. Color Palette & Roles
 
 ### Material You (default, Android 12+)
-* **Dynamic Primary / Secondary / Tertiary**: Derived from the device wallpaper via `dynamicDarkColorScheme` / `dynamicLightColorScheme`; used for buttons, active navigation and segmented controls, progress, readiness, and selected states.
+* **Dynamic Primary / Secondary / Tertiary**: Derived from the device's Material You overlay via `dynamicDarkColorScheme` / `dynamicLightColorScheme`. On OEM ROMs whose system preset locks `android.R.color.system_*` to monochrome greyscale (such as Nothing OS's preset theme), Ascend automatically derives a Material 3 tonal palette directly from `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` so theme colors still track wallpaper changes.
 * **Dynamic Surface Containers**: `surfaceContainer` / `surfaceContainerHigh` step the card and sheet layers above the dynamic background.
-* **Live Updates**: Wallpaper color changes are observed on resume and through `OnColorsChangedListener`, so the palette stays in sync without a restart.
+* **Live Updates**: Wallpaper color changes are observed on start/resume and through `OnColorsChangedListener`, so the palette stays in sync without a restart.
 
 ### Material 3 Expressive Fallback Palette
-* **Canvas (`#131318`)**: App background and lowest surface layer.
-* **Surface Container (`#1D1C23`)**: Cards, bottom navigation, and modal sheet surfaces.
-* **High Surface Container (`#282730`)**: Hero cards, focused inputs, and contrast tiles.
-* **Hairline Border (`#3D3B47`)**: 1dp outlines on cards and chips (`outlineVariant`).
-* **Primary (`#C1C1FF`)**: Primary CTAs, active indicators, and key workout metrics.
-* **Secondary (`#C6C4DD`)**: Secondary labels, hydration quick-log chips, and quiet accents.
-* **Tertiary / Readiness (`#81C784`)**: Success and `Ready` readiness states.
+* **Canvas (`#0F131A`)**: App background and lowest surface layer.
+* **Surface Container (`#191F29`)**: Cards, bottom navigation, and modal sheet surfaces.
+* **High Surface Container (`#232B38`)**: Hero cards, focused inputs, and contrast tiles.
+* **Hairline Border (`#394354`)**: 1dp outlines on cards and chips (`outlineVariant`).
+* **Primary (`#8EC5FF`)**: Primary CTAs, active indicators, and key workout metrics.
+* **Secondary (`#B7C9DF`)**: Secondary labels, hydration quick-log chips, and quiet accents.
+* **Tertiary / Readiness (`#7FD49B`)**: Success and `Ready` readiness states.
 * **Recovery status** uses the secondary color roles for Recovering and error roles for Needs Rest in Progress.
-* **Light Fallback**: `#FBF8FF` background/surface with `#4A4D8D` primary.
+* **Light Fallback**: `#F8FAFF` background/surface with `#155FA0` primary.
 
 ### Optional AMOLED Background (dark mode only)
 * **Pure Black (`#000000`)**: Background, surface, and lowest container.

@@ -2,7 +2,7 @@
 
 **Ascend** (`com.ascend.workout`) is a 100% offline-first Native Android gym workout tracker built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, and **Kotlinx Serialization**. Designed around a dark-first Material You interface with an optional AMOLED Background, it pairs zero-friction set logging with an **AI Prompt → JSON Routine Importer** so you can generate custom splits with any external LLM without accounts, subscriptions, or network permissions.
 
-Ascend 1.5.0 refreshes the Material You UI and focuses the workout home on today's routine and training metrics. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.0](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.0/Ascend-1.5.0.apk) · [Changelog](CHANGELOG.md)
+Ascend 1.5.1 fixes Material You wallpaper color tracking on OEM ROMs with monochrome system presets and switches the fallback theme to a cool blue palette. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.1](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.1/Ascend-1.5.1.apk) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -196,7 +196,7 @@ When importing a plan via **AI Routine Builder**, external LLMs are prompted to 
 ## Design System
 
 Visual tokens and component guidelines are documented in [DESIGN.md](DESIGN.md):
-- **Material You** wallpaper-derived color scheme by default on Android 12+ (`API 31+`), with a Material 3 Expressive tonal fallback (`#131318` canvas, `#1D1C23` / `#282730` containers, `#C1C1FF` primary, `#C6C4DD` secondary, `#81C784` readiness/success, `#3D3B47` hairline borders; light fallback `#FBF8FF` / `#4A4D8D`)
+- **Material You** wallpaper-derived color scheme by default on Android 12+ (`API 31+`, with automatic `WallpaperColors` derivation when an OEM preset locks system accents to monochrome greyscale), plus a cool-blue Material 3 Expressive tonal fallback (`#0F131A` canvas, `#191F29` / `#232B38` containers, `#8EC5FF` primary, `#B7C9DF` secondary, `#7FD49B` readiness/success, `#394354` hairline borders; light fallback `#F8FAFF` / `#155FA0`)
 - Optional **AMOLED Background** toggle for dark mode (pure `#000000` canvas, `#0A0A0C` surface containers, `#272732` hairline borders) that preserves the active Material You accents
 - Revamped UI: Today Telemetry Strip with a single TODAY routine, readiness and weekly momentum cards, compact active header with auto-collapsed exercises and a docked quick-adjust/rest bar, full-screen routine editor, 3-segment Progress with heatmap tooltips and session UNDO, and a tabbed Hydration sheet
 - Accessible `TermInfoButton` `(i)` glossary dialogs and tabular figures (`tnum`) across all timers, weights, reps, and analytics
@@ -223,13 +223,13 @@ Use `./build-apk.sh` (auto-discovers JDK `17`–`25` and the Android SDK, uses l
 The script signs local release APKs with this machine's debug key so they can update a debug installation signed on the same machine. GitHub release APKs use the project’s release signing key so Android can install updates over earlier published versions.
 
 ### Unit Tests and Lint
-Unit tests live under `app/src/test/java/com/ascend/workout/` (`WorkoutMathTest`, `WaterCalculatorTest`, `RoutineSorterTest`, `PinHasherTest`, `AiRoutineCodecTest`, `OverloadAdvisorTest`, `PlateCalculatorAndWarmupTest`, `DataExportCodecTest`, `PrRecalculatorTest`, and `TrainingAnalyticsTest`), and instrumented Room migration tests for `v1 → v2`, `v2 → v3`, and `v3 → v4` live under `app/src/androidTest/java/com/ascend/workout/AscendMigrationTest.kt`:
+Unit tests live under `app/src/test/java/com/ascend/workout/` (`WorkoutMathTest`, `WaterCalculatorTest`, `RoutineSorterTest`, `PinHasherTest`, `AiRoutineCodecTest`, `OverloadAdvisorTest`, `PlateCalculatorAndWarmupTest`, `DataExportCodecTest`, `PrRecalculatorTest`, `TrainingAnalyticsTest`, and `ThemeColorSchemeTest`), and instrumented Room migration tests for `v1 → v2`, `v2 → v3`, and `v3 → v4` live under `app/src/androidTest/java/com/ascend/workout/AscendMigrationTest.kt`:
 
 ```bash
 ./gradlew testDebugUnitTest lintDebug
 ```
 
-For 1.5.0, all 47 JVM tests passed. The most recent lint run reported 0 errors and 1 warning about a newer Compose BOM. Instrumented migration tests were not rerun for this release.
+For 1.5.1, all 51 JVM tests passed. The most recent lint run reported 0 errors and 1 warning about a newer Compose BOM. Instrumented migration tests were not rerun for this release.
 
 ---
 

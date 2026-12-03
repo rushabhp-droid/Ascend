@@ -10,6 +10,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Direct smartwatch sync.
 
+## [1.5.1] - 2026-12-03
+
+### Changed
+
+- Replace the purple Material 3 Expressive fallback palette and launch window backgrounds with a cool-blue palette (`#8EC5FF` dark primary, `#155FA0` light primary).
+- Refresh wallpaper color checks across both `ON_START` and `ON_RESUME`.
+
+### Fixed
+
+- Derive a Material You tonal `ColorScheme` directly from `WallpaperManager.getWallpaperColors(FLAG_SYSTEM)` whenever the OS dynamic overlay returns an achromatic/monochrome preset (such as Nothing OS's preset theme), so Ascend's accent and surface tones still update with wallpaper changes.
+
 ## [1.5.0] - 2026-12-03
 
 ### Added
@@ -174,7 +185,8 @@ Initial release (`versionCode = 1`). First public snapshot of the offline-first 
 ### Fixed
 - Nothing (initial release).
 
-[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.1
 [1.5.0]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.0
 [1.4.1]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.4.1
 [1.4.0]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.4.0
