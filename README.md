@@ -2,7 +2,7 @@
 
 **Ascend** (`com.ascend.workout`) is a 100% offline-first Native Android gym workout tracker built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, and **Kotlinx Serialization**. Designed around a dark-first Material You interface with an optional AMOLED Background, it pairs zero-friction set logging with an **AI Prompt → JSON Routine Importer** so you can generate custom splits with any external LLM without accounts, subscriptions, or network permissions.
 
-Ascend 1.5.1 fixes Material You wallpaper color tracking on OEM ROMs with monochrome system presets and switches the fallback theme to a cool blue palette. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.1](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.1/Ascend-1.5.1.apk) · [Changelog](CHANGELOG.md)
+Ascend 1.5.2 hardens JSON and backup parser limits, notification security, and PIN concurrency control. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.2](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.2/Ascend-1.5.2.apk) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -229,7 +229,7 @@ Unit tests live under `app/src/test/java/com/ascend/workout/` (`WorkoutMathTest`
 ./gradlew testDebugUnitTest lintDebug
 ```
 
-For 1.5.1, all 51 JVM tests passed. The most recent lint run reported 0 errors and 1 warning about a newer Compose BOM. Instrumented migration tests were not rerun for this release.
+For 1.5.2, all 51 JVM tests passed. The most recent lint run reported 0 errors and 1 warning about a newer Compose BOM. Instrumented migration tests were not rerun for this release.
 
 ---
 

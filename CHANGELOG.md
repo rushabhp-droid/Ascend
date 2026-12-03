@@ -10,6 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Direct smartwatch sync.
 
+## [1.5.2] - 2026-12-03
+
+### Changed
+
+- Bound AI JSON paste (`512_000` chars) and backup JSON import (`10 MB` stream cap and `10_000_000` chars) before JSON AST parsing.
+- Move App Lock PIN hashing/verification off the UI main thread onto `Dispatchers.Default` with submit guards and cooldown checks across Settings dialogs.
+- Hoist the active-session recovery timestamp formatter to `DateTimeFormatter`, compute `TrendLineChart` min/max bounds in one pass, and remove unused imports and a redundant ViewModel wrapper.
+
+### Fixed
+
+- Enforce `SecureFlagPolicy.SecureOn` on the Change Backup PIN and Disable App Lock PIN dialogs, matching setup protection.
+- Scope `RestTimerService`'s notification tap intent to Ascend's package explicitly.
+- Clip clickable exercise library cards cleanly to their rounded corners.
+
 ## [1.5.1] - 2026-12-03
 
 ### Changed
@@ -185,7 +199,8 @@ Initial release (`versionCode = 1`). First public snapshot of the offline-first 
 ### Fixed
 - Nothing (initial release).
 
-[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.2
 [1.5.1]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.1
 [1.5.0]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.0
 [1.4.1]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.4.1
