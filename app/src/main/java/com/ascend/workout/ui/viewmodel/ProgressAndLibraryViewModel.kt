@@ -1,5 +1,6 @@
 package com.ascend.workout.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -27,6 +28,7 @@ import com.ascend.workout.domain.model.MuscleGroup
 import com.ascend.workout.domain.model.WeightUnit
 import com.ascend.workout.domain.util.WorkoutMath
 import com.ascend.workout.hydration.WaterReminderManager
+import com.ascend.workout.widget.AscendWorkoutWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +54,8 @@ class ProgressAndLibraryViewModel(
     private val preferences: UserPreferences,
     private val appLockManager: AppLockManager,
     private val healthSyncManager: HealthConnectSyncManager,
-    private val waterReminderManager: WaterReminderManager
+    private val waterReminderManager: WaterReminderManager,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     private val _healthStatus = MutableStateFlow(healthSyncManager.getAvailability())
@@ -192,10 +195,11 @@ class ProgressAndLibraryViewModel(
     ) {
         preferences.saveProfile(newProfile, markOnboardingComplete = true)
         val weight = newProfile.weightKg
-        if (seedWeightBaseline && weight != null && weight > 0.0) {
-            viewModelScope.launch {
+        viewModelScope.launch {
+            if (seedWeightBaseline && weight != null && weight > 0.0) {
                 repository.seedBaselineBodyWeightIfEmpty(weight)
             }
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
         }
     }
 
@@ -261,6 +265,7 @@ class ProgressAndLibraryViewModel(
     fun deleteCompletedSession(sessionId: Long) {
         viewModelScope.launch {
             repository.deleteCompletedSession(sessionId)
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
         }
     }
 
@@ -271,6 +276,7 @@ class ProgressAndLibraryViewModel(
         _lastDeletedSession.value = sessionWithSets
         viewModelScope.launch {
             repository.deleteCompletedSession(sessionWithSets.session.id)
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
         }
     }
 
@@ -279,6 +285,7 @@ class ProgressAndLibraryViewModel(
         _lastDeletedSession.value = null
         viewModelScope.launch {
             repository.restoreCompletedSession(snapshot)
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
         }
     }
 
@@ -333,6 +340,7 @@ class ProgressAndLibraryViewModel(
         viewModelScope.launch {
             repository.logWaterIntake(amountMl)
             waterReminderManager.dismissNotification()
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
         }
     }
 
@@ -342,6 +350,7 @@ class ProgressAndLibraryViewModel(
     fun deleteWaterLog(id: Long) {
         viewModelScope.launch {
             repository.deleteWaterIntake(id)
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
         }
     }
 
@@ -349,6 +358,7 @@ class ProgressAndLibraryViewModel(
         _lastDeletedWaterLog.value = entry
         viewModelScope.launch {
             repository.deleteWaterIntake(entry.id)
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
         }
     }
 
@@ -358,6 +368,7 @@ class ProgressAndLibraryViewModel(
         refreshTodayWaterDate()
         viewModelScope.launch {
             repository.logWaterIntake(entry.amountMl, entry.recordedAt)
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
         }
     }
 
@@ -389,13 +400,25 @@ class ProgressAndLibraryViewModel(
 
     fun getNextWaterReminderLabel(): String? = waterReminderManager.getNextReminderLabel()
 
-    fun setWeightUnit(unit: WeightUnit) = preferences.setWeightUnit(unit)
+    fun setWeightUnit(unit: WeightUnit) {
+        preferences.setWeightUnit(unit)
+        appContext?.let { ctx -> viewModelScope.launch { AscendWorkoutWidget.refresh(ctx) } }
+    }
     fun setDefaultRestSeconds(seconds: Int) = preferences.setDefaultRestSeconds(seconds)
     fun setTimerSoundEnabled(enabled: Boolean) = preferences.setTimerSoundEnabled(enabled)
     fun setTimerVibrationEnabled(enabled: Boolean) = preferences.setTimerVibrationEnabled(enabled)
-    fun setDynamicColorEnabled(enabled: Boolean) = preferences.setDynamicColorEnabled(enabled)
-    fun setAmoledBackgroundEnabled(enabled: Boolean) = preferences.setAmoledBackgroundEnabled(enabled)
-    fun setThemeMode(mode: AppThemeMode) = preferences.setThemeMode(mode)
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        preferences.setDynamicColorEnabled(enabled)
+        appContext?.let { ctx -> viewModelScope.launch { AscendWorkoutWidget.refresh(ctx) } }
+    }
+    fun setAmoledBackgroundEnabled(enabled: Boolean) {
+        preferences.setAmoledBackgroundEnabled(enabled)
+        appContext?.let { ctx -> viewModelScope.launch { AscendWorkoutWidget.refresh(ctx) } }
+    }
+    fun setThemeMode(mode: AppThemeMode) {
+        preferences.setThemeMode(mode)
+        appContext?.let { ctx -> viewModelScope.launch { AscendWorkoutWidget.refresh(ctx) } }
+    }
     fun setHealthConnectAutoSync(enabled: Boolean) = preferences.setHealthConnectAutoSync(enabled)
 
     fun refreshHealthConnectState() {
@@ -493,6 +516,7 @@ class ProgressAndLibraryViewModel(
         _backupPreview.value = null
         viewModelScope.launch {
             val summary = repository.restoreBackupSnapshot(snapshot, replaceAll)
+            appContext?.let { AscendWorkoutWidget.refresh(it) }
             _backupFeedback.value = "Restored ${summary.exercises} exercise(s), ${summary.routines} routine(s), " +
                 "${summary.sessions} workout(s), ${summary.bodyMetrics} body log(s), and ${summary.waterLogs} water log(s)."
         }
@@ -508,7 +532,8 @@ class ProgressAndLibraryViewModel(
                         preferences = container.preferences,
                         appLockManager = container.appLockManager,
                         healthSyncManager = container.healthSyncManager,
-                        waterReminderManager = container.waterReminderManager
+                        waterReminderManager = container.waterReminderManager,
+                        appContext = container.appContext
                     ) as T
                 }
             }

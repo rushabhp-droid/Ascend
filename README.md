@@ -2,7 +2,7 @@
 
 **Ascend** (`com.ascend.workout`) is a 100% offline-first Native Android gym workout tracker built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, and **Kotlinx Serialization**. Designed around a dark-first Material You interface with an optional AMOLED Background, it pairs zero-friction set logging with an **AI Prompt → JSON Routine Importer** so you can generate custom splits with any external LLM without accounts, subscriptions, or network permissions.
 
-Ascend 1.5.4 adds themed PNG **Workout Summary Picture** sharing and a single-card Today dashboard & widget rollover. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.4](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.4/Ascend-1.5.4.apk) · [Changelog](CHANGELOG.md)
+Ascend 1.5.5 brings the home-screen Glance widget in line with the app's Light, Dark, or System appearance, including shared Material You and blue fallback palettes plus a pure-black AMOLED surface in dark mode. The compact card now shows WEEK, VOL, and WATER metrics with contextual Log, Start, Resume, or Share controls. Install the signed APK on Android 9 or newer to update an existing release installation. [Download Ascend 1.5.5](https://github.com/rushabhp-droid/Ascend/releases/download/v1.5.5/Ascend-1.5.5.apk) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -82,7 +82,8 @@ Captured on an Android 17 emulator using the starter routines. Tap an image to v
 
 - In Settings, grant Health Connect access to exercise sessions and body weight. Manual sync sends up to 40 completed sessions and 50 weight entries through on-device IPC. It reads external weights from the past 30 days and counts external sessions from the past 14 days. Watch data comes through apps that write to Health Connect. Optional auto-sync exports newly finished workouts and newly logged weights.
 - With App Lock off, the **home screen widget** and **Quick Settings tile** use the non-exported `WorkoutShortcut` activity alias: they open your active workout, open today's completed workout summary/share flow, or start today's scheduled/rotation workout (`RoutineSorter.selectTodayRoutine`), falling back to Workout if no routine exists. The public launcher ignores shortcut extras. Widget and tile commands are not accepted from arbitrary external callers.
-- The Glance widget uses `AscendWidgetStateMapper` and collects Room changes for the active session, routines, and completed sessions so its state updates live across three unlocked modes: an active workout with **Log Set ✓** (completing the next set, starting that exercise's rest timer, and refreshing the widget and tile after re-checking App Lock), `COMPLETED TODAY` stats and exercise summary with a **Share** shortcut (shown once a workout with ≥1 completed set finishes until 12:00 AM), or today's scheduled/rotation workout with an exercise preview. Ascend schedules an automatic midnight `AlarmManager` refresh when App Lock is off so the widget and tile roll over to the next day's workout after 12:00 AM, and requests refreshes after set completion, add, delete, warm-up insertion, exercise swap, and routine changes.
+- The Glance widget uses `AscendWidgetStateMapper` and observes the active session, routines, completed sessions, daily hydration, and weekly goal to render a minimal card pairing **Today's Workout** with contextual **Log**, **Start**, **Resume**, or **Share** controls and a 3-stat **WEEK / VOL / WATER** metrics strip. Ascend schedules an automatic midnight `AlarmManager` refresh when App Lock is off so the widget and tile roll over to the next day's workout after 12:00 AM, and refreshes after set, routine, water, profile, and backup changes.
+- The widget follows Ascend’s **Light**, **Dark**, or **System** appearance setting through the same palette resolver as the app, covering Material You, the cool-blue fallback, and a pure-black AMOLED surface in dark mode. Changing appearance settings refreshes widgets already placed on the home screen.
 - With App Lock on, both shortcuts show a generic prompt to open Ascend and hide workout and routine details; the widget switches off its Room collections. Changing App Lock requests updates for both. If Ascend is locked when you tap a shortcut, the command remains pending through recreation and runs only after unlock and onboarding are satisfied.
 
 ### App Lock & Backups
@@ -236,7 +237,7 @@ Unit tests live under `app/src/test/java/com/ascend/workout/` (`WorkoutMathTest`
 ./gradlew testDebugUnitTest lintDebug
 ```
 
-For 1.5.4, all 91 JVM tests passed. The most recent lint run reported 0 errors and 2 GradleDependency notices. Instrumented migration tests were not rerun for this release.
+For 1.5.5, all 95 JVM tests passed. The most recent lint run reported 0 errors and 2 existing GradleDependency notices. Device testing on Android 17 with an isolated minified test package confirmed forced Light and Dark, System switching, toggling Material You, and AMOLED black. Instrumented migration tests and live wallpaper switching were not run for this release.
 
 ---
 

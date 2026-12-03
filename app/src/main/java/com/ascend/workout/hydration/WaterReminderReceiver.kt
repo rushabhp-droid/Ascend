@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.ascend.workout.AscendApplication
+import com.ascend.workout.widget.AscendWorkoutWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,7 @@ class WaterReminderReceiver : BroadcastReceiver() {
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     try {
                         app.container.repository.logWaterIntake(amountMl)
+                        AscendWorkoutWidget.refresh(context)
                         manager.dismissNotification()
                     } finally {
                         pendingResult.finish()

@@ -2,13 +2,16 @@ package com.ascend.workout.widget
 
 import com.ascend.workout.data.local.entity.RoutineWithExercises
 import com.ascend.workout.data.local.entity.WorkoutSessionWithSets
+import com.ascend.workout.domain.analytics.TrainingAnalytics
 import com.ascend.workout.domain.model.ExerciseTrackingType
 import com.ascend.workout.domain.model.WeightUnit
 import com.ascend.workout.domain.util.RoutineSorter
+import com.ascend.workout.domain.util.WaterCalculator
 import com.ascend.workout.domain.util.WorkoutMath
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 internal enum class WidgetDisplayMode {
     LOCKED,
@@ -18,6 +21,11 @@ internal enum class WidgetDisplayMode {
     REST_OR_QUICK
 }
 
+internal data class WidgetMetricItem(
+    val label: String,
+    val value: String
+)
+
 internal data class AscendWidgetSnapshot(
     val mode: WidgetDisplayMode,
     val eyebrow: String,
@@ -25,7 +33,8 @@ internal data class AscendWidgetSnapshot(
     val subtitle: String,
     val detailLine: String?,
     val routineId: Long?,
-    val hasPendingSet: Boolean
+    val hasPendingSet: Boolean,
+    val metrics: List<WidgetMetricItem> = emptyList()
 )
 
 internal object AscendWidgetStateMapper {
@@ -64,6 +73,18 @@ internal object AscendWidgetStateMapper {
         ExerciseTrackingType.WEIGHT_REPS -> "${WorkoutMath.formatWeight(weightKg, unit)} × $reps"
     }
 
+    fun formatCompactVolume(volumeKg: Double, unit: WeightUnit): String {
+        val safeKg = volumeKg.coerceAtLeast(0.0)
+        val display = WorkoutMath.toDisplayWeight(safeKg, unit)
+        val unitLabel = unit.label
+        return if (display >= 1000.0) {
+            String.format(Locale.US, "%.1fk %s", display / 1000.0, unitLabel)
+                .replace(".0k ", "k ")
+        } else {
+            WorkoutMath.formatWeight(safeKg, unit)
+        }
+    }
+
     fun buildSnapshot(
         active: WorkoutSessionWithSets?,
         routines: List<RoutineWithExercises>,
@@ -71,7 +92,9 @@ internal object AscendWidgetStateMapper {
         unit: WeightUnit,
         isLocked: Boolean,
         today: LocalDate = LocalDate.now(),
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        todayWaterMl: Int = 0,
+        weeklyGoal: Int = 4
     ): AscendWidgetSnapshot {
         if (isLocked) {
             return AscendWidgetSnapshot(
@@ -81,9 +104,27 @@ internal object AscendWidgetStateMapper {
                 subtitle = "Unlock app to view workouts",
                 detailLine = null,
                 routineId = null,
-                hasPendingSet = false
+                hasPendingSet = false,
+                metrics = emptyList()
             )
         }
+
+        val consistency = TrainingAnalytics.computeConsistencySummary(
+            sessions = completedSessions,
+            weeklyGoal = weeklyGoal,
+            nowMillis = today.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+            zoneId = zoneId
+        )
+        val weeklyVolumeKg = consistency.heatmapWeeks
+            .lastOrNull()
+            ?.filter { it.date <= today }
+            ?.sumOf { it.totalVolumeKg }
+            ?: 0.0
+        val metrics = listOf(
+            WidgetMetricItem("WEEK", "${consistency.workoutsThisWeek}/${consistency.weeklyGoal}"),
+            WidgetMetricItem("VOL", formatCompactVolume(weeklyVolumeKg, unit)),
+            WidgetMetricItem("WATER", WaterCalculator.formatTotalVolume(todayWaterMl, unit))
+        )
 
         if (active != null) {
             val nextSet = active.sets
@@ -112,7 +153,8 @@ internal object AscendWidgetStateMapper {
                 subtitle = subtitle,
                 detailLine = detailLine,
                 routineId = null,
-                hasPendingSet = nextSet != null
+                hasPendingSet = nextSet != null,
+                metrics = metrics
             )
         }
 
@@ -140,7 +182,8 @@ internal object AscendWidgetStateMapper {
                 subtitle = subtitle,
                 detailLine = detailLine,
                 routineId = null,
-                hasPendingSet = false
+                hasPendingSet = false,
+                metrics = metrics
             )
         }
 
@@ -153,10 +196,14 @@ internal object AscendWidgetStateMapper {
                 title = todayRoutine.routine.name,
                 subtitle = "${todayRoutine.exercises.size} exercises",
                 detailLine = formatExercisePreview(
-                    todayRoutine.exercises.sortedBy { it.routineExercise.orderIndex }.map { it.exercise.name }
+                    exercises = todayRoutine.exercises
+                        .sortedBy { it.routineExercise.orderIndex }
+                        .map { it.exercise.name },
+                    maxNames = 3
                 ).ifBlank { null },
                 routineId = todayRoutine.routine.id,
-                hasPendingSet = false
+                hasPendingSet = false,
+                metrics = metrics
             )
             sortedRoutines.isNotEmpty() -> AscendWidgetSnapshot(
                 mode = WidgetDisplayMode.REST_OR_QUICK,
@@ -165,7 +212,8 @@ internal object AscendWidgetStateMapper {
                 subtitle = "No routine scheduled today",
                 detailLine = "Tap to start a quick workout",
                 routineId = null,
-                hasPendingSet = false
+                hasPendingSet = false,
+                metrics = metrics
             )
             else -> AscendWidgetSnapshot(
                 mode = WidgetDisplayMode.REST_OR_QUICK,
@@ -174,7 +222,8 @@ internal object AscendWidgetStateMapper {
                 subtitle = "Tap to log a training session",
                 detailLine = null,
                 routineId = null,
-                hasPendingSet = false
+                hasPendingSet = false,
+                metrics = metrics
             )
         }
     }

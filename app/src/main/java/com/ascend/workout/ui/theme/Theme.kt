@@ -1,10 +1,12 @@
 package com.ascend.workout.ui.theme
 
 import android.app.WallpaperManager
+import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -133,43 +135,12 @@ fun AscendTheme(
     }
 
     val colorScheme = remember(darkTheme, dynamicColor, amoledBackground, configuration, paletteRevision) {
-        val baseScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val osScheme = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            val wallpaperColors = if (isMonochromeColorScheme(osScheme)) {
-                runCatching {
-                    WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-                }.getOrNull()
-            } else {
-                null
-            }
-            if (wallpaperColors != null) {
-                buildWallpaperFallbackColorScheme(
-                    primaryArgb = wallpaperColors.primaryColor.toArgb(),
-                    secondaryArgb = wallpaperColors.secondaryColor?.toArgb(),
-                    tertiaryArgb = wallpaperColors.tertiaryColor?.toArgb(),
-                    darkTheme = darkTheme
-                )
-            } else {
-                osScheme
-            }
-        } else {
-            if (darkTheme) AscendBlueDarkScheme else AscendBlueLightScheme
-        }
-        if (darkTheme && amoledBackground) {
-            baseScheme.copy(
-                background = Color(0xFF000000),
-                surface = Color(0xFF000000),
-                surfaceContainerLowest = Color(0xFF000000),
-                surfaceContainerLow = Color(0xFF050507),
-                surfaceContainer = Color(0xFF0A0A0C),
-                surfaceContainerHigh = Color(0xFF141418),
-                surfaceContainerHighest = Color(0xFF1D1D24),
-                surfaceVariant = Color(0xFF141418),
-                outlineVariant = Color(0xFF272732)
-            )
-        } else {
-            baseScheme
-        }
+        resolveAscendColorScheme(
+            context = context,
+            darkTheme = darkTheme,
+            dynamicColor = dynamicColor,
+            amoledBackground = amoledBackground
+        )
     }
 
     MaterialTheme(
@@ -177,4 +148,49 @@ fun AscendTheme(
         typography = AscendTypography,
         content = content
     )
+}
+
+internal fun resolveAscendColorScheme(
+    context: Context,
+    darkTheme: Boolean,
+    dynamicColor: Boolean,
+    amoledBackground: Boolean
+): ColorScheme {
+    val baseScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val osScheme = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        val wallpaperColors = if (isMonochromeColorScheme(osScheme)) {
+            runCatching {
+                WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            }.getOrNull()
+        } else {
+            null
+        }
+        if (wallpaperColors != null) {
+            buildWallpaperFallbackColorScheme(
+                primaryArgb = wallpaperColors.primaryColor.toArgb(),
+                secondaryArgb = wallpaperColors.secondaryColor?.toArgb(),
+                tertiaryArgb = wallpaperColors.tertiaryColor?.toArgb(),
+                darkTheme = darkTheme
+            )
+        } else {
+            osScheme
+        }
+    } else {
+        if (darkTheme) AscendBlueDarkScheme else AscendBlueLightScheme
+    }
+    return if (darkTheme && amoledBackground) {
+        baseScheme.copy(
+            background = Color(0xFF000000),
+            surface = Color(0xFF000000),
+            surfaceContainerLowest = Color(0xFF000000),
+            surfaceContainerLow = Color(0xFF050507),
+            surfaceContainer = Color(0xFF0A0A0C),
+            surfaceContainerHigh = Color(0xFF141418),
+            surfaceContainerHighest = Color(0xFF1D1D24),
+            surfaceVariant = Color(0xFF141418),
+            outlineVariant = Color(0xFF272732)
+        )
+    } else {
+        baseScheme
+    }
 }

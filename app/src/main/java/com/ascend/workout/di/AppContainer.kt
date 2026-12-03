@@ -10,7 +10,7 @@ import com.ascend.workout.hydration.WaterReminderManager
 import com.ascend.workout.timer.WorkoutTimerManager
 
 class AppContainer(context: Context) {
-    private val appContext = context.applicationContext
+    val appContext: Context = context.applicationContext
     val database: AscendDatabase by lazy { AscendDatabase.getInstance(appContext) }
     val preferences: UserPreferences by lazy { UserPreferences(appContext) }
     val repository: AscendRepository by lazy { AscendRepository(database) }

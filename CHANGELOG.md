@@ -10,6 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Direct smartwatch sync.
 
+## [1.5.5] - 2026-12-03
+
+### Changed
+
+- Make the Glance home-screen widget follow Ascend's Light, Dark, or System appearance setting with shared Material You and blue fallback palettes, including a pure-black AMOLED surface in dark mode. Already placed widgets refresh after an appearance change.
+- Show WEEK, VOL, and WATER metrics on the compact widget card with contextual Log, Start, Resume, or Share controls. App Lock continues to hide private widget details, and widget state still updates from on-device workout and hydration data.
+
 ## [1.5.4] - 2026-12-03
 
 ### Added
@@ -219,7 +226,9 @@ Initial release (`versionCode = 1`). First public snapshot of the offline-first 
 ### Fixed
 - Nothing (initial release).
 
-[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/rushabhp-droid/Ascend/compare/v1.5.5...HEAD
+[1.5.5]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.5
+[1.5.4]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.4
 [1.5.3]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.3
 [1.5.2]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.2
 [1.5.1]: https://github.com/rushabhp-droid/Ascend/releases/tag/v1.5.1

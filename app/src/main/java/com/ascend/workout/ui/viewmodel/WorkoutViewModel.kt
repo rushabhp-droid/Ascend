@@ -590,6 +590,7 @@ class WorkoutViewModel(
     fun quickLogWater(amountMl: Int) {
         viewModelScope.launch {
             repository.logWaterIntake(amountMl)
+            AscendWorkoutWidget.refresh(appContext)
         }
     }
 

@@ -13,8 +13,8 @@ android {
         applicationId = "com.ascend.workout"
         minSdk = 28
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.5.4"
+        versionCode = 14
+        versionName = "1.5.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -10,3 +10,7 @@
 -keepclassmembers class com.ascend.workout.domain.export.** {
     *** Companion;
 }
+# WorkManager 2.7.1 consumer rules keep InputMerger subclasses without constructors under R8 full mode
+-keep class * extends androidx.work.InputMerger {
+    public <init>();
+}

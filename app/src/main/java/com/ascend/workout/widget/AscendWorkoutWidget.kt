@@ -6,11 +6,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.service.quicksettings.TileService
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.glance.Button
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
@@ -26,6 +27,7 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
@@ -34,12 +36,17 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.color.ColorProviders
+import androidx.glance.material3.ColorProviders as Material3ColorProviders
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.ascend.workout.AscendApplication
 import com.ascend.workout.MainActivity
+import com.ascend.workout.data.preferences.AppSettings
+import com.ascend.workout.domain.model.AppThemeMode
 import com.ascend.workout.tile.AscendQuickTileService
+import com.ascend.workout.ui.theme.resolveAscendColorScheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -114,7 +121,8 @@ class AscendWorkoutWidget : GlanceAppWidget() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val container = (context.applicationContext as AscendApplication).container
+        val application = context.applicationContext as AscendApplication
+        val container = application.container
         val snapshots = container.preferences.settings
             .map { it.appLockEnabled to it.weightUnit }
             .distinctUntilChanged()
@@ -133,17 +141,27 @@ class AscendWorkoutWidget : GlanceAppWidget() {
                 } else {
                     val repository = container.repository
                     repository.ensureSeeded()
+                    val zone = ZoneId.systemDefault()
+                    val today = LocalDate.now(zone)
+                    val dayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+                    val dayEnd = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
                     combine(
                         repository.observeActiveSession(),
                         repository.observeRoutines(),
-                        repository.observeCompletedSessions()
-                    ) { active, routines, completed ->
+                        repository.observeCompletedSessions(),
+                        repository.observeWaterTotal(dayStart, dayEnd),
+                        container.preferences.profile.map { it.daysPerWeek }.distinctUntilChanged()
+                    ) { active, routines, completed, waterMl, weeklyGoal ->
                         AscendWidgetStateMapper.buildSnapshot(
                             active = active,
                             routines = routines,
                             completedSessions = completed,
                             unit = unit,
-                            isLocked = false
+                            isLocked = false,
+                            today = today,
+                            zoneId = zone,
+                            todayWaterMl = waterMl,
+                            weeklyGoal = weeklyGoal
                         )
                     }
                 }
@@ -156,6 +174,17 @@ class AscendWorkoutWidget : GlanceAppWidget() {
 
         provideContent {
             val state = snapshots.collectAsState(initial).value
+            val settings by container.preferences.settings.collectAsState()
+            val paletteRevision by application.widgetPaletteRevision.collectAsState()
+            val glanceColors = remember(
+                context,
+                settings.themeMode,
+                settings.dynamicColorEnabled,
+                settings.amoledBackgroundEnabled,
+                paletteRevision
+            ) {
+                resolveWidgetColors(context, settings)
+            }
             val routineId = state.routineId
             val shortcut = Intent().setClassName(context, AscendWidgetIntents.SHORTCUT_ACTIVITY).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -172,7 +201,7 @@ class AscendWorkoutWidget : GlanceAppWidget() {
                     }
                 }
             }
-            GlanceTheme {
+            GlanceTheme(colors = glanceColors) {
                 WidgetCard(
                     state = state,
                     primaryIntent = if (state.mode == WidgetDisplayMode.LOCKED) openAppIntent else shortcut,
@@ -193,20 +222,40 @@ class AscendWorkoutWidget : GlanceAppWidget() {
     }
 }
 
+private fun resolveWidgetColors(context: Context, settings: AppSettings): ColorProviders {
+    fun palette(dark: Boolean) = resolveAscendColorScheme(
+        context = context,
+        darkTheme = dark,
+        dynamicColor = settings.dynamicColorEnabled,
+        amoledBackground = settings.amoledBackgroundEnabled
+    )
+
+    return when (settings.themeMode) {
+        AppThemeMode.SYSTEM -> Material3ColorProviders(light = palette(false), dark = palette(true))
+        AppThemeMode.DARK -> Material3ColorProviders(scheme = palette(true))
+        AppThemeMode.LIGHT -> Material3ColorProviders(scheme = palette(false))
+    }
+}
+
 @Composable
 private fun WidgetCard(
     state: AscendWidgetSnapshot,
     primaryIntent: Intent,
     openAppIntent: Intent
 ) {
+    val cardIntent = if (state.mode == WidgetDisplayMode.LOCKED || state.mode == WidgetDisplayMode.COMPLETED_TODAY) {
+        openAppIntent
+    } else {
+        primaryIntent
+    }
+
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .cornerRadius(16.dp)
-            .background(GlanceTheme.colors.widgetBackground)
-            .clickable(actionStartActivity(openAppIntent))
-            .padding(14.dp),
-        verticalAlignment = Alignment.Vertical.CenterVertically
+            .cornerRadius(18.dp)
+            .background(GlanceTheme.colors.surface)
+            .clickable(actionStartActivity(cardIntent))
+            .padding(12.dp)
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -215,11 +264,18 @@ private fun WidgetCard(
             Text(
                 text = state.eyebrow,
                 maxLines = 1,
+                modifier = GlanceModifier.defaultWeight(),
                 style = TextStyle(
                     color = GlanceTheme.colors.primary,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
+            )
+            Spacer(GlanceModifier.width(8.dp))
+            WidgetHeaderPill(
+                state = state,
+                primaryIntent = primaryIntent,
+                openAppIntent = openAppIntent
             )
         }
         Spacer(GlanceModifier.height(4.dp))
@@ -228,7 +284,7 @@ private fun WidgetCard(
             maxLines = 1,
             style = TextStyle(
                 color = GlanceTheme.colors.onSurface,
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
         )
@@ -238,72 +294,133 @@ private fun WidgetCard(
             maxLines = 1,
             style = TextStyle(
                 color = GlanceTheme.colors.onSurfaceVariant,
-                fontSize = 12.sp
+                fontSize = 11.sp
             )
         )
         if (!state.detailLine.isNullOrBlank()) {
             Spacer(GlanceModifier.height(2.dp))
             Text(
                 text = state.detailLine,
-                maxLines = 2,
+                maxLines = 1,
                 style = TextStyle(
                     color = GlanceTheme.colors.onSurfaceVariant,
                     fontSize = 11.sp
                 )
             )
         }
-        Spacer(GlanceModifier.height(10.dp))
-        when {
-            state.mode == WidgetDisplayMode.ACTIVE && state.hasPendingSet -> {
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Vertical.CenterVertically
-                ) {
-                    Button(
-                        text = "Log Set ✓",
-                        onClick = actionRunCallback<CompleteNextSetAction>(),
-                        modifier = GlanceModifier.defaultWeight()
-                    )
-                    Spacer(GlanceModifier.width(8.dp))
-                    Button(
-                        text = "Open",
-                        onClick = actionStartActivity(primaryIntent),
-                        modifier = GlanceModifier.defaultWeight()
-                    )
+        if (state.metrics.isNotEmpty()) {
+            Spacer(GlanceModifier.defaultWeight())
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Vertical.CenterVertically
+            ) {
+                state.metrics.forEachIndexed { index, metric ->
+                    if (index > 0) {
+                        Spacer(GlanceModifier.width(6.dp))
+                    }
+                    Column(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .cornerRadius(10.dp)
+                            .background(GlanceTheme.colors.surfaceVariant)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = metric.label,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurfaceVariant,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Text(
+                            text = metric.value,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = GlanceTheme.colors.onSurface,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
                 }
-            }
-            state.mode == WidgetDisplayMode.COMPLETED_TODAY -> {
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Vertical.CenterVertically
-                ) {
-                    Button(
-                        text = "Share",
-                        onClick = actionStartActivity(primaryIntent),
-                        modifier = GlanceModifier.defaultWeight()
-                    )
-                    Spacer(GlanceModifier.width(8.dp))
-                    Button(
-                        text = "Open",
-                        onClick = actionStartActivity(openAppIntent),
-                        modifier = GlanceModifier.defaultWeight()
-                    )
-                }
-            }
-            else -> {
-                Button(
-                    text = when (state.mode) {
-                        WidgetDisplayMode.LOCKED -> "Unlock & Open"
-                        WidgetDisplayMode.ACTIVE -> "Resume"
-                        else -> "Start Workout"
-                    },
-                    onClick = actionStartActivity(primaryIntent),
-                    modifier = GlanceModifier.fillMaxWidth()
-                )
             }
         }
     }
 }
+
+@Composable
+private fun WidgetHeaderPill(
+    state: AscendWidgetSnapshot,
+    primaryIntent: Intent,
+    openAppIntent: Intent
+) {
+    val (label, bgColor, textColor, clickAction) = when {
+        state.mode == WidgetDisplayMode.ACTIVE && state.hasPendingSet -> PillConfig(
+            label = "Log ✓",
+            bgColor = GlanceTheme.colors.primary,
+            textColor = GlanceTheme.colors.onPrimary,
+            clickAction = actionRunCallback<CompleteNextSetAction>()
+        )
+        state.mode == WidgetDisplayMode.ACTIVE -> PillConfig(
+            label = "Resume",
+            bgColor = GlanceTheme.colors.primaryContainer,
+            textColor = GlanceTheme.colors.onPrimaryContainer,
+            clickAction = actionStartActivity(primaryIntent)
+        )
+        state.mode == WidgetDisplayMode.COMPLETED_TODAY -> PillConfig(
+            label = "Share",
+            bgColor = GlanceTheme.colors.primaryContainer,
+            textColor = GlanceTheme.colors.onPrimaryContainer,
+            clickAction = actionStartActivity(primaryIntent)
+        )
+        state.mode == WidgetDisplayMode.TODAY_ROUTINE -> PillConfig(
+            label = "Start",
+            bgColor = GlanceTheme.colors.primary,
+            textColor = GlanceTheme.colors.onPrimary,
+            clickAction = actionStartActivity(primaryIntent)
+        )
+        state.mode == WidgetDisplayMode.REST_OR_QUICK -> PillConfig(
+            label = "Start",
+            bgColor = GlanceTheme.colors.secondaryContainer,
+            textColor = GlanceTheme.colors.onSecondaryContainer,
+            clickAction = actionStartActivity(primaryIntent)
+        )
+        else -> PillConfig(
+            label = "Unlock",
+            bgColor = GlanceTheme.colors.secondaryContainer,
+            textColor = GlanceTheme.colors.onSecondaryContainer,
+            clickAction = actionStartActivity(openAppIntent)
+        )
+    }
+
+    Box(
+        modifier = GlanceModifier
+            .cornerRadius(999.dp)
+            .background(bgColor)
+            .clickable(clickAction)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            maxLines = 1,
+            style = TextStyle(
+                color = textColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        )
+    }
+}
+
+private data class PillConfig(
+    val label: String,
+    val bgColor: androidx.glance.unit.ColorProvider,
+    val textColor: androidx.glance.unit.ColorProvider,
+    val clickAction: androidx.glance.action.Action
+)
 
 internal fun scheduleMidnightWidgetRefresh(context: Context) {
     val appContext = context.applicationContext

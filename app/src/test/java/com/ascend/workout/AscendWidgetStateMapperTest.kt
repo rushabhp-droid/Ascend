@@ -15,6 +15,7 @@ import com.ascend.workout.domain.model.MuscleGroup
 import com.ascend.workout.domain.model.WeightUnit
 import com.ascend.workout.widget.AscendWidgetStateMapper
 import com.ascend.workout.widget.WidgetDisplayMode
+import com.ascend.workout.widget.WidgetMetricItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -165,6 +166,7 @@ class AscendWidgetStateMapperTest {
         assertNull(snapshot.detailLine)
         assertNull(snapshot.routineId)
         assertFalse(snapshot.hasPendingSet)
+        assertTrue(snapshot.metrics.isEmpty())
     }
 
     @Test
@@ -306,6 +308,14 @@ class AscendWidgetStateMapperTest {
         assertEquals("Barbell Bench Press • Barbell Row • Dumbbell Curl", snapshot.detailLine)
         assertNull(snapshot.routineId)
         assertFalse(snapshot.hasPendingSet)
+        assertEquals(
+            listOf(
+                WidgetMetricItem("WEEK", "2/4"),
+                WidgetMetricItem("VOL", "7.4k kg"),
+                WidgetMetricItem("WATER", "0 ml")
+            ),
+            snapshot.metrics
+        )
     }
 
     @Test
@@ -457,5 +467,168 @@ class AscendWidgetStateMapperTest {
         )
         assertEquals(WidgetDisplayMode.TODAY_ROUTINE, nextDaySnapshot.mode)
         assertEquals(2L, nextDaySnapshot.routineId)
+    }
+
+    @Test
+    fun `locked mode returns empty metrics even when water and completed sessions exist`() {
+        val todayStart = ZonedDateTime.of(2026, 12, 3, 9, 0, 0, 0, utcZone).toInstant().toEpochMilli()
+        val completedToday = WorkoutSessionWithSets(
+            session = WorkoutSessionEntity(
+                id = 60L,
+                name = "Private Push",
+                startedAt = todayStart,
+                finishedAt = todayStart + 2_400_000L,
+                totalVolumeKg = 4800.0
+            ),
+            sets = listOf(makeSet(1L, 60L, bench, exerciseOrder = 0, setNumber = 1, isCompleted = true))
+        )
+
+        val snapshot = AscendWidgetStateMapper.buildSnapshot(
+            active = null,
+            routines = listOf(makeRoutine(1L, "Private Push", "Push", listOf(0 to bench))),
+            completedSessions = listOf(completedToday),
+            unit = WeightUnit.KG,
+            isLocked = true,
+            today = thursday,
+            zoneId = utcZone,
+            todayWaterMl = 1500,
+            weeklyGoal = 4
+        )
+
+        assertEquals(WidgetDisplayMode.LOCKED, snapshot.mode)
+        assertTrue(snapshot.metrics.isEmpty())
+    }
+
+    @Test
+    fun `completed today mode populates week volume and water metrics in kg`() {
+        val lastWeekStart = ZonedDateTime.of(2026, 11, 26, 10, 0, 0, 0, utcZone).toInstant().toEpochMilli()
+        val tuesdayStart = ZonedDateTime.of(2026, 12, 1, 10, 0, 0, 0, utcZone).toInstant().toEpochMilli()
+        val todayStart = ZonedDateTime.of(2026, 12, 3, 9, 0, 0, 0, utcZone).toInstant().toEpochMilli()
+
+        val lastWeekSession = WorkoutSessionWithSets(
+            session = WorkoutSessionEntity(
+                id = 70L,
+                name = "Last Week Legs",
+                startedAt = lastWeekStart,
+                finishedAt = lastWeekStart + 2_400_000L,
+                totalVolumeKg = 9000.0
+            ),
+            sets = listOf(makeSet(1L, 70L, squat, exerciseOrder = 0, setNumber = 1, isCompleted = true))
+        )
+        val tuesdaySession = WorkoutSessionWithSets(
+            session = WorkoutSessionEntity(
+                id = 71L,
+                name = "Pull Day",
+                startedAt = tuesdayStart,
+                finishedAt = tuesdayStart + 2_400_000L,
+                totalVolumeKg = 2400.0
+            ),
+            sets = listOf(makeSet(2L, 71L, row, exerciseOrder = 0, setNumber = 1, isCompleted = true))
+        )
+        val todaySession = WorkoutSessionWithSets(
+            session = WorkoutSessionEntity(
+                id = 72L,
+                name = "Push Day",
+                startedAt = todayStart,
+                finishedAt = todayStart + 2_700_000L,
+                totalVolumeKg = 2400.0
+            ),
+            sets = listOf(makeSet(3L, 72L, bench, exerciseOrder = 0, setNumber = 1, isCompleted = true))
+        )
+
+        val snapshot = AscendWidgetStateMapper.buildSnapshot(
+            active = null,
+            routines = emptyList(),
+            completedSessions = listOf(lastWeekSession, tuesdaySession, todaySession),
+            unit = WeightUnit.KG,
+            isLocked = false,
+            today = thursday,
+            zoneId = utcZone,
+            todayWaterMl = 1500,
+            weeklyGoal = 4
+        )
+
+        assertEquals(WidgetDisplayMode.COMPLETED_TODAY, snapshot.mode)
+        assertEquals(3, snapshot.metrics.size)
+        assertEquals(WidgetMetricItem("WEEK", "2/4"), snapshot.metrics[0])
+        assertEquals(WidgetMetricItem("VOL", "4.8k kg"), snapshot.metrics[1])
+        assertEquals("WATER", snapshot.metrics[2].label)
+        assertTrue(
+            "Expected 1.5 L or 1.50 L, got ${snapshot.metrics[2].value}",
+            snapshot.metrics[2].value == "1.5 L" || snapshot.metrics[2].value == "1.50 L"
+        )
+    }
+
+    @Test
+    fun `today routine mode populates week volume and water metrics in lbs`() {
+        val lastWeekStart = ZonedDateTime.of(2026, 11, 27, 10, 0, 0, 0, utcZone).toInstant().toEpochMilli()
+        val mondayStart = ZonedDateTime.of(2026, 11, 30, 10, 0, 0, 0, utcZone).toInstant().toEpochMilli()
+        val wednesdayStart = ZonedDateTime.of(2026, 12, 2, 10, 0, 0, 0, utcZone).toInstant().toEpochMilli()
+
+        val lastWeekSession = WorkoutSessionWithSets(
+            session = WorkoutSessionEntity(
+                id = 80L,
+                routineId = 2L,
+                name = "Pull Day",
+                startedAt = lastWeekStart,
+                finishedAt = lastWeekStart + 2_400_000L,
+                totalVolumeKg = 5000.0
+            ),
+            sets = listOf(makeSet(1L, 80L, row, exerciseOrder = 0, setNumber = 1, isCompleted = true))
+        )
+        val mondaySession = WorkoutSessionWithSets(
+            session = WorkoutSessionEntity(
+                id = 81L,
+                routineId = 2L,
+                name = "Pull Day",
+                startedAt = mondayStart,
+                finishedAt = mondayStart + 2_400_000L,
+                totalVolumeKg = 1000.0
+            ),
+            sets = listOf(makeSet(2L, 81L, row, exerciseOrder = 0, setNumber = 1, isCompleted = true))
+        )
+        val wednesdaySession = WorkoutSessionWithSets(
+            session = WorkoutSessionEntity(
+                id = 82L,
+                routineId = 1L,
+                name = "Push Day",
+                startedAt = wednesdayStart,
+                finishedAt = wednesdayStart + 2_400_000L,
+                totalVolumeKg = 1000.0
+            ),
+            sets = listOf(makeSet(3L, 82L, bench, exerciseOrder = 0, setNumber = 1, isCompleted = true))
+        )
+        val pushRoutine = makeRoutine(1L, "Push Day", "Push", listOf(0 to bench))
+        val pullRoutine = makeRoutine(2L, "Pull Day", "Pull", listOf(0 to row))
+
+        val snapshot = AscendWidgetStateMapper.buildSnapshot(
+            active = null,
+            routines = listOf(pushRoutine, pullRoutine),
+            completedSessions = listOf(lastWeekSession, mondaySession, wednesdaySession),
+            unit = WeightUnit.LBS,
+            isLocked = false,
+            today = thursday,
+            zoneId = utcZone,
+            todayWaterMl = 355,
+            weeklyGoal = 4
+        )
+
+        assertEquals(WidgetDisplayMode.TODAY_ROUTINE, snapshot.mode)
+        assertEquals(
+            listOf(
+                WidgetMetricItem("WEEK", "2/4"),
+                WidgetMetricItem("VOL", "4.4k lbs"),
+                WidgetMetricItem("WATER", "12 fl oz")
+            ),
+            snapshot.metrics
+        )
+    }
+
+    @Test
+    fun `formatCompactVolume formats sub thousand exact thousand and fractional thousand values`() {
+        assertEquals("850 kg", AscendWidgetStateMapper.formatCompactVolume(850.0, WeightUnit.KG))
+        assertEquals("5k kg", AscendWidgetStateMapper.formatCompactVolume(5000.0, WeightUnit.KG))
+        assertEquals("4.8k kg", AscendWidgetStateMapper.formatCompactVolume(4800.0, WeightUnit.KG))
+        assertEquals("4.4k lbs", AscendWidgetStateMapper.formatCompactVolume(2000.0, WeightUnit.LBS))
     }
 }
